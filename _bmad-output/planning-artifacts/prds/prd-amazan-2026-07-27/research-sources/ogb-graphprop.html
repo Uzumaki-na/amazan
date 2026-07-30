@@ -1,0 +1,1717 @@
+<!DOCTYPE html>
+<html lang="en-US">
+
+<!-- Global site tag (gtag.js) - Google Analytics -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=UA-165257358-1"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'UA-165257358-1');
+</script>
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <link rel="stylesheet" href="/assets/css/main.css">
+    <link rel="stylesheet" href="/assets/css/font-awesome.min.css">
+
+    <link rel="shortcut icon" href="/favicon.ico?1">
+    <!-- Begin Jekyll SEO tag v2.8.0 -->
+<title>Leaderboards for Graph Property Prediction | Open Graph Benchmark</title>
+<meta name="generator" content="Jekyll v3.10.0" />
+<meta property="og:title" content="Leaderboards for Graph Property Prediction" />
+<meta property="og:locale" content="en_US" />
+<meta name="description" content="Check leaderboards for - ogbg-molhiv - ogbg-molpcba - ogbg-ppa - ogbg-code2" />
+<meta property="og:description" content="Check leaderboards for - ogbg-molhiv - ogbg-molpcba - ogbg-ppa - ogbg-code2" />
+<link rel="canonical" href="https://snap-stanford.github.io/ogb-web/docs/leader_graphprop/" />
+<meta property="og:url" content="https://snap-stanford.github.io/ogb-web/docs/leader_graphprop/" />
+<meta property="og:site_name" content="Open Graph Benchmark" />
+<meta property="og:type" content="article" />
+<meta property="article:published_time" content="2026-05-12T17:29:11+00:00" />
+<meta name="twitter:card" content="summary" />
+<meta property="twitter:title" content="Leaderboards for Graph Property Prediction" />
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"WebPage","dateModified":"2026-05-12T17:29:11+00:00","datePublished":"2026-05-12T17:29:11+00:00","description":"Check leaderboards for - ogbg-molhiv - ogbg-molpcba - ogbg-ppa - ogbg-code2","headline":"Leaderboards for Graph Property Prediction","url":"https://snap-stanford.github.io/ogb-web/docs/leader_graphprop/"}</script>
+<!-- End Jekyll SEO tag -->
+
+
+    <link rel="alternate" type="application/rss+xml" title="Open Graph Benchmark" href="https://snap-stanford.github.io/ogb-web/feed.xml" />
+</head>
+
+
+<body>
+
+    <nav class="navbar navbar-default navbar-fixed-top">
+    <div class="container navbar-container">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#navbar" aria-expanded="false" aria-controls="navbar">
+        <span class="sr-only">Toggle navigation</span>
+        <span class="icon-bar"></span>
+        <span class="icon-bar"></span>
+        <span class="icon-bar"></span>
+      </button>
+            <a class="navbar-brand" href="/">
+                <span><img src="/assets/img/OGB_pure.png" alt="Logo"></span> 
+            </a>
+        </div>
+        <div id="navbar" class="collapse navbar-collapse">
+            <div class="navbar-right">
+                <ul class="nav navbar-nav">
+                <li ><a href="/docs/home/">Get Started</a></li>
+                <li ><a href="/docs/update/">Updates</a></li>
+                <li ><a class="dropdown-toggle" data-toggle="dropdown" href="#">
+                    Large-Scale Challenge <span class="caret"></span>
+                </a>
+                    <ul class="dropdown-menu">
+                      <li><a href="/docs/lsc/">Overview</a></li>
+                      <li class="divider"></li>
+                      <li><a href="/docs/lsc/mag240m/">MAG240M</a></li>
+                      <li class="divider"></li>
+                      <li><a href="/docs/lsc/wikikg90mv2/">WikiKG90Mv2</a></li>
+                      <li class="divider"></li>
+                      <li><a href="/docs/lsc/pcqm4mv2/">PCQM4Mv2</a></li>
+                      <li class="divider"></li>
+                      <li><a href="/docs/lsc/rules/">Rules</a></li>
+                      <li class="divider"></li>
+                      <li><a href="/docs/lsc/leaderboards/">Leaderboards</a></li>
+                      <li class="divider"></li>
+                      <li><a href="https://arxiv.org/abs/2103.09430">LSC Paper</a></li>
+                      <li class="divider"></li>
+                      <li><a href="/neurips2022/">2nd LSC@NeurIPS 2022</a></li>
+                      <li class="divider"></li>
+                      <li><a href="/kddcup2021/">1st LSC@KDD Cup 2021 (archive)</a></li>
+                    </ul>
+                </li>
+                <li ><a class="dropdown-toggle" data-toggle="dropdown" href="#">
+                    Datasets <span class="caret"></span>
+                </a>
+                    <ul class="dropdown-menu">
+                      <li><a href="/docs/dataset_overview/">Overview</a></li>
+                      <li class="divider"></li>
+                      <li><a href="/docs/nodeprop/">Node Property Prediction</a></li>
+                      <li class="divider"></li>
+                      <li><a href="/docs/linkprop/">Link Property Prediction</a></li>
+                      <li class="divider"></li>
+                      <li><a href="/docs/graphprop/">Graph Property Prediction</a></li>
+                      <li class="divider"></li>
+                      <li><a href="/docs/lsc/">Large-Scale Challenge</a></li>
+                    </ul>
+                </li>
+                <li ><a class="dropdown-toggle" data-toggle="dropdown" href="#">
+                    Leaderboards <span class="caret"></span>
+                </a>
+                    <ul class="dropdown-menu">
+                      <li><a href="/docs/leader_overview/">Overview</a></li>
+                      <li class="divider"></li>
+                      <li><a href="/docs/leader_rules/">Rules</a></li>
+                      <li class="divider"></li>
+                      <li><a href="/docs/leader_nodeprop/">Node Property Prediction</a></li>
+                      <li class="divider"></li>
+                      <li><a href="/docs/leader_linkprop/">Link Property Prediction</a></li>
+                      <li class="divider"></li>
+                      <li><a href="/docs/leader_graphprop/">Graph Property Prediction</a></li>
+                      <li class="divider"></li>
+                      <li><a href="/docs/lsc/leaderboards/">Large-Scale Challenge</a></li>
+                    </ul>
+                </li>
+                <li ><a class="dropdown-toggle" data-toggle="dropdown" href="#">
+                    Papers <span class="caret"></span>
+                </a>
+                    <ul class="dropdown-menu">
+                      <li><a href="https://arxiv.org/abs/2005.00687">OGB paper</a></li>
+                      <li class="divider"></li>
+                      <li><a href="https://arxiv.org/abs/2103.09430">OGB-LSC paper</a></li>
+                    </ul>
+                </li>
+                
+                <li ><a href="/docs/team/">Team</a></li>
+                <li ><a href="https://github.com/snap-stanford/ogb">Github</a></li>
+            </div>
+        </div>
+    </div>
+</nav>
+
+
+    <div class="page-content">
+        <div class="wrapper">
+            <div class="container">
+    <div class="row">
+<!--         <div class="col-md-3">
+          <div class="panel-group" id="accordion" role="tablist" aria-multiselectable="true">
+  
+    <div class="panel panel-default">
+      <div class="panel-heading">
+        <h4 class="panel-title">
+          <a role="button" data-toggle="collapse" data-parent="#accordion" href="#collapse-1" aria-expanded="false" aria-controls="collapse-1">
+            Welcome
+          </a>
+        </h4>
+      </div>
+      
+      
+      <div class="panel-collapse collapse" id="collapse-1" role="tabpanel" aria-label="Side Navigation">
+        <div class="list-group">
+          
+            
+            
+            <a class="list-group-item " href="/docs/home/">Get Started</a>
+          
+        </div>
+      </div>
+    </div>
+  
+    <div class="panel panel-default">
+      <div class="panel-heading">
+        <h4 class="panel-title">
+          <a role="button" data-toggle="collapse" data-parent="#accordion" href="#collapse-2" aria-expanded="false" aria-controls="collapse-2">
+            Datasets
+          </a>
+        </h4>
+      </div>
+      
+      
+      <div class="panel-collapse collapse" id="collapse-2" role="tabpanel" aria-label="Side Navigation">
+        <div class="list-group">
+          
+            
+            
+            <a class="list-group-item " href="/docs/dataset_overview/">OGB Dataset Overview</a>
+          
+            
+            
+            <a class="list-group-item " href="/docs/nodeprop/">Node Property Prediction</a>
+          
+            
+            
+            <a class="list-group-item " href="/docs/linkprop/">Link Property Prediction</a>
+          
+            
+            
+            <a class="list-group-item " href="/docs/graphprop/">Graph Property Prediction</a>
+          
+        </div>
+      </div>
+    </div>
+  
+    <div class="panel panel-default">
+      <div class="panel-heading">
+        <h4 class="panel-title">
+          <a role="button" data-toggle="collapse" data-parent="#accordion" href="#collapse-3" aria-expanded="false" aria-controls="collapse-3">
+            Leaderboard
+          </a>
+        </h4>
+      </div>
+      
+      
+      <div class="panel-collapse" id="collapse-3" role="tabpanel" aria-label="Side Navigation">
+        <div class="list-group">
+          
+            
+            
+            <a class="list-group-item " href="/docs/leader_overview/">Leaderboards</a>
+          
+            
+            
+            <a class="list-group-item " href="/docs/leader_nodeprop/">Leaderboards for Node Property Prediction</a>
+          
+            
+            
+            <a class="list-group-item " href="/docs/leader_linkprop/">Leaderboards for Link Property Prediction</a>
+          
+            
+            
+            <a class="list-group-item active" href="/docs/leader_graphprop/">Leaderboards for Graph Property Prediction</a>
+          
+        </div>
+      </div>
+    </div>
+  
+    <div class="panel panel-default">
+      <div class="panel-heading">
+        <h4 class="panel-title">
+          <a role="button" data-toggle="collapse" data-parent="#accordion" href="#collapse-4" aria-expanded="false" aria-controls="collapse-4">
+            Frequently Asked Questions
+          </a>
+        </h4>
+      </div>
+      
+      
+      <div class="panel-collapse collapse" id="collapse-4" role="tabpanel" aria-label="Side Navigation">
+        <div class="list-group">
+          
+            
+            
+            <a class="list-group-item " href=""></a>
+          
+        </div>
+      </div>
+    </div>
+  
+</div>
+
+        </div> -->
+        <div class="col-md-12">
+            <h1>Leaderboards for Graph Property Prediction</h1>
+            <div id="markdown-content-container"><h5 id="check-leaderboards-for">Check leaderboards for</h5>
+<h6 id="--ogbg-molhiv">- <a href="#ogbg-molhiv">ogbg-molhiv</a></h6>
+<h6 id="--ogbg-molpcba">- <a href="#ogbg-molpcba">ogbg-molpcba</a></h6>
+<h6 id="--ogbg-ppa">- <a href="#ogbg-ppa">ogbg-ppa</a></h6>
+<h6 id="--ogbg-code2">- <a href="#ogbg-code2">ogbg-code2</a></h6>
+
+<p>The <strong>bold</strong> method name indicates that the implementation is <strong>official</strong> (by the author of the original paper). <br />
+<strong>Package</strong> denotes the required package version for each dataset to be eligible for the leaderboard.</p>
+
+<p><a name="ogbg-molhiv"></a></p>
+
+<hr />
+
+<h3 id="leaderboard-for-ogbg-molhiv">Leaderboard for <a href="../graphprop/#ogbg-mol">ogbg-molhiv</a></h3>
+<h5 id="the-roc-auc-score-on-the-test-and-validation-sets-the-higher-the-better">The ROC-AUC score on the test and validation sets. The higher, the better.</h5>
+
+<h4 id="package-111">Package: &gt;=1.1.1</h4>
+
+<table>
+  <thead>
+    <tr>
+      <th style="text-align: center">Rank</th>
+      <th style="text-align: center">Method</th>
+      <th style="text-align: center">Ext. data</th>
+      <th style="text-align: center">Test ROC-AUC</th>
+      <th style="text-align: center">Validation ROC-AUC</th>
+      <th style="text-align: center">Contact</th>
+      <th style="text-align: right">References</th>
+      <th style="text-align: center">#Params</th>
+      <th style="text-align: center">Hardware</th>
+      <th>Date</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td style="text-align: center">1</td>
+      <td style="text-align: center"><strong>Multi-RF Fusion + Multi-GNN</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.8476 ± 0.0002</td>
+      <td style="text-align: center">0.8348 ± 0.0004</td>
+      <td style="text-align: center"><a href="mailto:zacharie.bugaud@gmail.com">Zacharie B.</a></td>
+      <td style="text-align: right"><a href="https://github.com/stef41/Multi-RF-Fusion/blob/main/paper.pdf">Paper</a>, <a href="https://github.com/stef41/Multi-RF-Fusion">Code</a></td>
+      <td style="text-align: center">993,331,107</td>
+      <td style="text-align: center">NVIDIA H100</td>
+      <td>Mar 21, 2026</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">2</td>
+      <td style="text-align: center"><strong>HyperFusion</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.8475 ± 0.0003</td>
+      <td style="text-align: center">0.8275 ± 0.0008</td>
+      <td style="text-align: center"><a href="mailto:xinwei-z21@mails.tsinghua.edu.cn">Xinwei Zhang(Tsinghua University)</a></td>
+      <td style="text-align: right"><a href="https://github.com/zhangxwww/HyperFusion/blob/master/Multi_Model_Ensemble_on_Hypergraph.pdf">Paper</a>, <a href="https://github.com/zhangxwww/HyperFusion">Code</a></td>
+      <td style="text-align: center">5,908,027</td>
+      <td style="text-align: center">RTX 3080</td>
+      <td>Feb 24, 2024</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">3</td>
+      <td style="text-align: center"><strong>PAS+FPs</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.8420 ± 0.0015</td>
+      <td style="text-align: center">0.8238 ± 0.0028</td>
+      <td style="text-align: center"><a href="mailto:wangxu01@4paradigm.com">Xu Wang(4Paradigm)</a></td>
+      <td style="text-align: right"><a href="https://github.com/AutoML-Research/PAS-OGB/tree/main/report">Paper</a>, <a href="https://github.com/AutoML-Research/PAS-OGB">Code</a></td>
+      <td style="text-align: center">26,706,953</td>
+      <td style="text-align: center">RTX3090</td>
+      <td>Feb 22, 2022</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">4</td>
+      <td style="text-align: center"><strong>HIG</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.8403 ± 0.0021</td>
+      <td style="text-align: center">0.8176 ± 0.0034</td>
+      <td style="text-align: center"><a href="mailto:yanneswang@tencent.con">Yan Wang (Tencent Youtu Lab)</a></td>
+      <td style="text-align: right"><a href="https://github.com/TencentYoutuResearch/HIG-GraphClassification/blob/main/report/Report_HIG_OGB.pdf">Paper</a>, <a href="https://github.com/TencentYoutuResearch/HIG-GraphClassification">Code</a></td>
+      <td style="text-align: center">1,019,408</td>
+      <td style="text-align: center">Tesla V100 (32GB)</td>
+      <td>Dec 28, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">5</td>
+      <td style="text-align: center"><strong>DeepAUC</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.8352 ± 0.0054</td>
+      <td style="text-align: center">0.8238 ± 0.0061</td>
+      <td style="text-align: center"><a href="mailto:yzhuoning@gmail.com">Zhuoning Yuan (UIowa)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2012.03173">Paper</a>, <a href="https://github.com/yzhuoning/DeepAUC_OGB_Challenge">Code</a></td>
+      <td style="text-align: center">3,444,509</td>
+      <td style="text-align: center">Tesla V100 (32GB)</td>
+      <td>Oct 10, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">6</td>
+      <td style="text-align: center">FingerPrint+GMAN</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.8244 ± 0.0033</td>
+      <td style="text-align: center">0.8329 ± 0.0039</td>
+      <td style="text-align: center"><a href="mailto:jxgu1016@gmail.com">Jiaxin Gu</a></td>
+      <td style="text-align: right"><a href="https://github.com/PierreHao/YouGraph/blob/main/report/GMAN%20and%20bag%20of%20tricks%20for%20graph%20classification.pdf">Paper</a>, <a href="https://github.com/PierreHao/YouGraph">Code</a></td>
+      <td style="text-align: center">1,444,110</td>
+      <td style="text-align: center">Tesla V100 (32GB)</td>
+      <td>Jul 8, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">7</td>
+      <td style="text-align: center"><strong>Neural FingerPrints</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.8232 ± 0.0047</td>
+      <td style="text-align: center">0.8331 ± 0.0054</td>
+      <td style="text-align: center"><a href="mailto:zhangshanzhuo@baidu.com">Shanzhuo Zhang (PaddleHelix &amp; PGL)</a></td>
+      <td style="text-align: right"><a href="https://github.com/PaddlePaddle/PaddleHelix/blob/dev/competition/ogbg_molhiv/Molecule_Representation_Learning_by_Leveraging_Chemical_Information.pdf">Paper</a>, <a href="https://github.com/PaddlePaddle/PaddleHelix/tree/dev/competition/ogbg_molhiv">Code</a></td>
+      <td style="text-align: center">2,425,102</td>
+      <td style="text-align: center">Tesla V100 (32GB)</td>
+      <td>Mar 15, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">8</td>
+      <td style="text-align: center">Graphormer + FPs</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.8225 ± 0.0001</td>
+      <td style="text-align: center">0.8396 ± 0.0001</td>
+      <td style="text-align: center"><a href="mailto:1520655940@qq.com">Huixuan Chi (AML@ByteDance)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/pdf/2106.05234.pdf">Paper</a>, <a href="https://github.com/ytchx1999/Graphormer/tree/main/examples/ogb">Code</a></td>
+      <td style="text-align: center">47,085,378</td>
+      <td style="text-align: center">Tesla V100 (32GB)</td>
+      <td>Aug 5, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">9</td>
+      <td style="text-align: center">Molecular FP + Random Forest</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.8208 ± 0.0037</td>
+      <td style="text-align: center">0.8036 ± 0.0059</td>
+      <td style="text-align: center"><a href="mailto:l.hagemeyer@uni-muenster.de">Luca Hagemeyer</a></td>
+      <td style="text-align: right"><a href="https://doi.org/10.1021/ci100050t">Paper</a>, <a href="https://github.com/LucaHage/OGBComp-MOL-HIV.git">Code</a></td>
+      <td style="text-align: center">5,782</td>
+      <td style="text-align: center">CPU</td>
+      <td>Mar 18, 2022</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">10</td>
+      <td style="text-align: center"><strong>CIN</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.8094 ± 0.0057</td>
+      <td style="text-align: center">0.8277 ± 0.0099</td>
+      <td style="text-align: center"><a href="mailto:ffrasca@twitter.com">Fabrizio Frasca (Twitter)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2106.12575">Paper</a>, <a href="https://github.com/twitter-research/cwn">Code</a></td>
+      <td style="text-align: center">239,745</td>
+      <td style="text-align: center">Tesla V100 (16GB)</td>
+      <td>Aug 31, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">11</td>
+      <td style="text-align: center"><strong>GSAT</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.8067 ± 0.0950</td>
+      <td style="text-align: center">0.8347 ± 0.0031</td>
+      <td style="text-align: center"><a href="mailto:miao61@purdue.edu">Siqi Miao (Purdue)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2201.12987">Paper</a>, <a href="https://github.com/Graph-COM/GSAT">Code</a></td>
+      <td style="text-align: center">249,602</td>
+      <td style="text-align: center">Quadro RTX 6000</td>
+      <td>May 15, 2022</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">12</td>
+      <td style="text-align: center"><strong>MorganFP+Rand. Forest</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.8060 ± 0.0010</td>
+      <td style="text-align: center">0.8420 ± 0.0030</td>
+      <td style="text-align: center"><a href="mailto:cmaher@vir.bio">Cyrus Maher</a></td>
+      <td style="text-align: right"><a href="https://pubs.acs.org/doi/10.1021/ci100050t">Paper</a>, <a href="https://github.com/cyrusmaher/ogb-molecule-comp">Code</a></td>
+      <td style="text-align: center">230,000</td>
+      <td style="text-align: center">CPU</td>
+      <td>Sep 21, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">13</td>
+      <td style="text-align: center"><strong>CIN-small</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.8055 ± 0.0104</td>
+      <td style="text-align: center">0.8310 ± 0.0102</td>
+      <td style="text-align: center"><a href="mailto:ffrasca@twitter.com">Fabrizio Frasca (Twitter)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2106.12575">Paper</a>, <a href="https://github.com/twitter-research/cwn">Code</a></td>
+      <td style="text-align: center">138,337</td>
+      <td style="text-align: center">Tesla V100 (16GB)</td>
+      <td>Aug 31, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">14</td>
+      <td style="text-align: center"><strong>Graphormer (pre-trained on PCQM4M)</strong></td>
+      <td style="text-align: center">Yes</td>
+      <td style="text-align: center">0.8051 ± 0.0053</td>
+      <td style="text-align: center">0.8310 ± 0.0089</td>
+      <td style="text-align: center"><a href="mailto:shuz@microsoft.com">Shuxin Zheng (Microsoft Research)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/pdf/2106.05234.pdf">Paper</a>, <a href="https://github.com/Microsoft/Graphormer">Code</a></td>
+      <td style="text-align: center">47,183,040</td>
+      <td style="text-align: center">NVIDIA Tesla V100 (16GB GPU)</td>
+      <td>Aug 2, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">15</td>
+      <td style="text-align: center"><strong>GatedGCN+</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.8040 ± 0.0164</td>
+      <td style="text-align: center">0.8329 ± 0.0158</td>
+      <td style="text-align: center"><a href="mailto:yuankluo@polyu.edu.hk">Yuankai Luo (PolyU)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2502.09263">Paper</a>, <a href="https://github.com/LUOyk1999/tunedGNN-G">Code</a></td>
+      <td style="text-align: center">1,076,633</td>
+      <td style="text-align: center">GeForce RTX 3090</td>
+      <td>Feb 13, 2025</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">16</td>
+      <td style="text-align: center"><strong>directional GSN</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.8039 ± 0.0090</td>
+      <td style="text-align: center">0.8473 ± 0.0096</td>
+      <td style="text-align: center"><a href="mailto:g.bouritsas@imperial.ac.uk">Giorgos Bouritsas (Imperial College)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/pdf/2006.09252.pdf">Paper</a>, <a href="https://github.com/gbouritsas/graph-substructure-networks">Code</a></td>
+      <td style="text-align: center">114,211</td>
+      <td style="text-align: center">Tesla V100 (32GB)</td>
+      <td>Jul 28, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">16</td>
+      <td style="text-align: center">P-WL</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.8039 ± 0.0040</td>
+      <td style="text-align: center">0.8279 ± 0.0059</td>
+      <td style="text-align: center"><a href="mailto:dmendo@stanford.edu">Daniel Marcos Mendoza</a></td>
+      <td style="text-align: right"><a href="http://proceedings.mlr.press/v97/rieck19a/rieck19a.pdf">Paper</a>, <a href="https://github.com/dmmendo/OGBMolhiv_PWL">Code</a></td>
+      <td style="text-align: center">4,600,000</td>
+      <td style="text-align: center">CPU</td>
+      <td>Mar 29, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">17</td>
+      <td style="text-align: center"><strong>DGN</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7970 ± 0.0097</td>
+      <td style="text-align: center">0.8470 ± 0.0047</td>
+      <td style="text-align: center"><a href="mailto:sp976@cam.ac.uk">Saro Passaro</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/pdf/2010.02863.pdf">Paper</a>, <a href="https://github.com/Saro00/DGN">Code</a></td>
+      <td style="text-align: center">114,065</td>
+      <td style="text-align: center">NVIDIA Tesla T4 (15GB GPU)</td>
+      <td>Nov 20, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">18</td>
+      <td style="text-align: center"><strong>DeeperGCN+FLAG</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7942 ± 0.0120</td>
+      <td style="text-align: center">0.8425 ± 0.0061</td>
+      <td style="text-align: center"><a href="mailto:kong@cs.umd.edu">Kezhi Kong</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2010.09891">Paper</a>, <a href="https://github.com/devnkong/FLAG">Code</a></td>
+      <td style="text-align: center">531,976</td>
+      <td style="text-align: center">NVIDIA Tesla V100 (32GB GPU)</td>
+      <td>Oct 20, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">19</td>
+      <td style="text-align: center"><strong>PHC-GNN</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7934 ± 0.0116</td>
+      <td style="text-align: center">0.8217 ± 0.0089</td>
+      <td style="text-align: center"><a href="mailto:tuan.le2@bayer.com">Tuan Le</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2103.16584">Paper</a>, <a href="https://github.com/bayer-science-for-a-better-life/phc-gnn">Code</a></td>
+      <td style="text-align: center">110,909</td>
+      <td style="text-align: center">Tesla V100 (32GB)</td>
+      <td>Apr 14, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">20</td>
+      <td style="text-align: center">GINE</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7921 ± 0.0128</td>
+      <td style="text-align: center">0.7987 ± 0.0075</td>
+      <td style="text-align: center"><a href="mailto:sergio.herreros@alu.icai.comillas.edu">Sergio Herreros (ICAI)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/pdf/1905.12265">Paper</a>, <a href="https://github.com/sergihrs/ogbg-molecular">Code</a></td>
+      <td style="text-align: center">33,217</td>
+      <td style="text-align: center">CPU</td>
+      <td>Jan 9, 2026</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">21</td>
+      <td style="text-align: center">GIN</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7908 ± 0.0102</td>
+      <td style="text-align: center">0.7944 ± 0.0140</td>
+      <td style="text-align: center"><a href="mailto:sergio.herreros@alu.icai.comillas.edu">Sergio Herreros (ICAI)</a></td>
+      <td style="text-align: right"><a href="https://github.com/sergihrs/ogbg-molecular/blob/main/REPORT.md">Paper</a>, <a href="https://github.com/sergihrs/ogbg-molecular">Code</a></td>
+      <td style="text-align: center">32,385</td>
+      <td style="text-align: center">CPU</td>
+      <td>Jan 9, 2026</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">22</td>
+      <td style="text-align: center"><strong>PNA</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7905 ± 0.0132</td>
+      <td style="text-align: center">0.8519 ± 0.0099</td>
+      <td style="text-align: center"><a href="mailto:gc579@cam.ac.uk">Gabriele Corso</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2004.05718">Paper</a>, <a href="https://github.com/lukecavabarrett/pna">Code</a></td>
+      <td style="text-align: center">326,081</td>
+      <td style="text-align: center">NVIDIA Tesla T4 (15GB GPU)</td>
+      <td>Nov 25, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">23</td>
+      <td style="text-align: center">GINE+HE</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7903 ± 0.0079</td>
+      <td style="text-align: center">0.8099 ± 0.0080</td>
+      <td style="text-align: center"><a href="mailto:sergio.herreros@alu.icai.comillas.edu">Sergio Herreros (ICAI)</a></td>
+      <td style="text-align: right"><a href="https://github.com/sergihrs/ogbg-molecular/blob/main/REPORT.md">Paper</a>, <a href="https://github.com/sergihrs/ogbg-molecular">Code</a></td>
+      <td style="text-align: center">9,393</td>
+      <td style="text-align: center">CPU</td>
+      <td>Jan 8, 2026</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">24</td>
+      <td style="text-align: center"><strong>GCN+GraphNorm</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7883 ± 0.0100</td>
+      <td style="text-align: center">0.7904 ± 0.0115</td>
+      <td style="text-align: center"><a href="mailto:shengjie.luo@outlook.com">Shengjie Luo</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2009.03294">Paper</a>, <a href="https://github.com/lsj2408/GraphNorm">Code</a></td>
+      <td style="text-align: center">526,201</td>
+      <td style="text-align: center">NVIDIA Tesla P100 (16GB GPU)</td>
+      <td>Sep 16, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">25</td>
+      <td style="text-align: center"><strong>HIMP</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7880 ± 0.0082</td>
+      <td style="text-align: center"><a href="mailto:ogb@cs.stanford.edu">Please tell us</a></td>
+      <td style="text-align: center"><a href="mailto:matthias.fey@tu-dortmund.de">Matthias Fey</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2006.12179">Paper</a>, <a href="https://github.com/rusty1s/himp-gnn">Code</a></td>
+      <td style="text-align: center">153,029</td>
+      <td style="text-align: center">GeForce RTX 2080 (11GB GPU)</td>
+      <td>Jun 22, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">26</td>
+      <td style="text-align: center"><strong>DeeperGCN</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7858 ± 0.0117</td>
+      <td style="text-align: center">0.8427 ± 0.0063</td>
+      <td style="text-align: center"><a href="mailto:guohao.li@kaust.edu.sa">Guohao Li - DeepGCNs.org</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2006.07739">Paper</a>, <a href="https://github.com/lightaime/deep_gcns_torch/tree/master/examples/ogb">Code</a></td>
+      <td style="text-align: center">531,976</td>
+      <td style="text-align: center">NVIDIA Tesla V100 (32GB GPU)</td>
+      <td>Jun 16, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">27</td>
+      <td style="text-align: center">GIN</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7835 ± 0.0125</td>
+      <td style="text-align: center">0.8010 ± 0.0078</td>
+      <td style="text-align: center"><a href="mailto:adde.animulis@gmail.com">William Bruns (Stanford Student (SCPD))</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/pdf/1810.00826">Paper</a>, <a href="https://github.com/willy-b/tiny-GIN-for-ogbg-molhiv">Code</a></td>
+      <td style="text-align: center">32,385</td>
+      <td style="text-align: center">CPU; Colab L4 for HP search</td>
+      <td>Jul 1, 2024</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">28</td>
+      <td style="text-align: center">GIN</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7825 ± 0.0121</td>
+      <td style="text-align: center">0.8009 ± 0.0078</td>
+      <td style="text-align: center"><a href="mailto:adde.animulis@gmail.com">William Bruns (Stanford (SCPD) student)</a></td>
+      <td style="text-align: right"><a href="https://github.com/willy-b/tiny-GIN-for-ogbg-molhiv">Paper</a>, <a href="https://github.com/willy-b/tiny-GIN-for-ogbg-molhiv">Code</a></td>
+      <td style="text-align: center">32,385</td>
+      <td style="text-align: center">CPU</td>
+      <td>Jun 21, 2024</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">29</td>
+      <td style="text-align: center"><strong>EGC-M (No Edge Features)</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7818 ± 0.0153</td>
+      <td style="text-align: center">0.8396 ± 0.0097</td>
+      <td style="text-align: center"><a href="mailto:sat62@cam.ac.uk">Shyam Tailor</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2104.01481">Paper</a>, <a href="https://github.com/shyam196/egc">Code</a></td>
+      <td style="text-align: center">317,265</td>
+      <td style="text-align: center">GTX1080Ti/RTX2080Ti</td>
+      <td>Apr 6, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">30</td>
+      <td style="text-align: center"><strong>GSN</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7799 ± 0.0100</td>
+      <td style="text-align: center">0.8658 ± 0.0084</td>
+      <td style="text-align: center"><a href="mailto:g.bouritsas@imperial.ac.uk">Giorgos Bouritsas</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2006.09252">Paper</a>, <a href="https://github.com/gbouritsas/graph-substructure-networks">Code</a></td>
+      <td style="text-align: center">3,338,701</td>
+      <td style="text-align: center">NVIDIA Tesla V100-SXM2 (16GB)</td>
+      <td>Jan 5, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">31</td>
+      <td style="text-align: center">GIN</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7778 ± 0.0130</td>
+      <td style="text-align: center">0.8325 ± 0.0151</td>
+      <td style="text-align: center"><a href="mailto:sangyunxin@gmail.com">Yunxin Sang(SJTU)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/pdf/1810.00826.pdf">Paper</a>, <a href="https://github.com/sangyx/gtrick/tree/main/benchmark/pyg">Code</a></td>
+      <td style="text-align: center">7</td>
+      <td style="text-align: center">Tesla T4</td>
+      <td>Apr 30, 2022</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">32</td>
+      <td style="text-align: center"><strong>WEGL</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7757 ± 0.0111</td>
+      <td style="text-align: center">0.8101 ± 0.0097</td>
+      <td style="text-align: center"><a href="mailto:nnaderializadeh@hrl.com">Navid Naderializadeh</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2006.09430">Paper</a>, <a href="https://github.com/navid-naderi/WEGL">Code</a></td>
+      <td style="text-align: center">361,064</td>
+      <td style="text-align: center">NVIDIA Tesla P100 (16GB GPU)</td>
+      <td>Jun 26, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">33</td>
+      <td style="text-align: center"><strong>GIN+virtual node+FLAG</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7748 ± 0.0096</td>
+      <td style="text-align: center">0.8438 ± 0.0128</td>
+      <td style="text-align: center"><a href="mailto:kong@cs.umd.edu">Kezhi Kong</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2010.09891">Paper</a>, <a href="https://github.com/devnkong/FLAG">Code</a></td>
+      <td style="text-align: center">3,336,306</td>
+      <td style="text-align: center">GeForce RTX 2080 Ti (11GB GPU)</td>
+      <td>Oct 20, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">34</td>
+      <td style="text-align: center"><strong>EGC-S (No Edge Features)</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7721 ± 0.0110</td>
+      <td style="text-align: center">0.8366 ± 0.0074</td>
+      <td style="text-align: center"><a href="mailto:sat62@cam.ac.uk">Shyam Tailor</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2104.01481">Paper</a>, <a href="https://github.com/shyam196/egc">Code</a></td>
+      <td style="text-align: center">317,013</td>
+      <td style="text-align: center">GTX1080Ti/RTX2080T</td>
+      <td>Apr 6, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">35</td>
+      <td style="text-align: center"><strong>GIN+virtual node</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7707 ± 0.0149</td>
+      <td style="text-align: center">0.8479 ± 0.0068</td>
+      <td style="text-align: center"><a href="mailto:weihuahu@cs.stanford.edu">Weihua Hu – OGB team</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/1810.00826">Paper</a>, <a href="https://github.com/snap-stanford/ogb/tree/master/examples/graphproppred/mol">Code</a></td>
+      <td style="text-align: center">3,336,306</td>
+      <td style="text-align: center">GeForce RTX 2080 (11GB GPU)</td>
+      <td>May 1, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">36</td>
+      <td style="text-align: center"><strong>GCN+FLAG</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7683 ± 0.0102</td>
+      <td style="text-align: center">0.8176 ± 0.0087</td>
+      <td style="text-align: center"><a href="mailto:kong@cs.umd.edu">Kezhi Kong</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2010.09891">Paper</a>, <a href="https://github.com/devnkong/FLAG">Code</a></td>
+      <td style="text-align: center">527,701</td>
+      <td style="text-align: center">GeForce RTX 2080 Ti (11GB GPU)</td>
+      <td>Oct 20, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">37</td>
+      <td style="text-align: center"><strong>GIN+FLAG</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7654 ± 0.0114</td>
+      <td style="text-align: center">0.8225 ± 0.0155</td>
+      <td style="text-align: center"><a href="mailto:kong@cs.umd.edu">Kezhi Kong</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2010.09891">Paper</a>, <a href="https://github.com/devnkong/FLAG">Code</a></td>
+      <td style="text-align: center">1,885,206</td>
+      <td style="text-align: center">GeForce RTX 2080 Ti (11GB GPU)</td>
+      <td>Oct 20, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">38</td>
+      <td style="text-align: center">GCN</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7606 ± 0.0097</td>
+      <td style="text-align: center">0.8204 ± 0.0141</td>
+      <td style="text-align: center"><a href="mailto:weihuahu@cs.stanford.edu">Weihua Hu – OGB team</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/1609.02907">Paper</a>, <a href="https://github.com/snap-stanford/ogb/tree/master/examples/graphproppred/mol">Code</a></td>
+      <td style="text-align: center">527,701</td>
+      <td style="text-align: center">GeForce RTX 2080 (11GB GPU)</td>
+      <td>May 1, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">39</td>
+      <td style="text-align: center">GCN+virtual node</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7599 ± 0.0119</td>
+      <td style="text-align: center">0.8384 ± 0.0091</td>
+      <td style="text-align: center"><a href="mailto:weihuahu@cs.stanford.edu">Weihua Hu – OGB team</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/1609.02907">Paper</a>, <a href="https://github.com/snap-stanford/ogb/tree/master/examples/graphproppred/mol">Code</a></td>
+      <td style="text-align: center">1,978,801</td>
+      <td style="text-align: center">GeForce RTX 2080 (11GB GPU)</td>
+      <td>May 1, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">40</td>
+      <td style="text-align: center"><strong>GIN</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7558 ± 0.0140</td>
+      <td style="text-align: center">0.8232 ± 0.0090</td>
+      <td style="text-align: center"><a href="mailto:weihuahu@cs.stanford.edu">Weihua Hu – OGB team</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/1810.00826">Paper</a>, <a href="https://github.com/snap-stanford/ogb/tree/master/examples/graphproppred/mol">Code</a></td>
+      <td style="text-align: center">1,885,206</td>
+      <td style="text-align: center">GeForce RTX 2080 (11GB GPU)</td>
+      <td>May 1, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">41</td>
+      <td style="text-align: center">GCN (in Julia)</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7549 ± 0.0163</td>
+      <td style="text-align: center">0.8042 ± 0.0107</td>
+      <td style="text-align: center"><a href="mailto:irhum@minerva.kgi.edu">Irhum Shafkat (Minerva)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/1609.02907">Paper</a>, <a href="https://github.com/irhum/GraphFlux.jl/blob/main/examples/ogbghiv.ipynb">Code</a></td>
+      <td style="text-align: center">527,701</td>
+      <td style="text-align: center">Tesla T4 (16GB)</td>
+      <td>Jun 28, 2021</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><a name="ogbg-molpcba"></a></p>
+
+<hr />
+
+<h3 id="leaderboard-for-ogbg-molpcba">Leaderboard for <a href="../graphprop/#ogbg-mol">ogbg-molpcba</a></h3>
+<h5 id="the-average-precision-ap-score-on-the-test-and-validation-sets-the-higher-the-better">The Average Precision (AP) score on the test and validation sets. The higher, the better.</h5>
+<p><strong>Note: The evaluation metric has been changed from PRC-AUC (Aug 11, 2020).</strong></p>
+
+<h4 id="package-122">Package: &gt;=1.2.2</h4>
+
+<table>
+  <thead>
+    <tr>
+      <th style="text-align: center">Rank</th>
+      <th style="text-align: center">Method</th>
+      <th style="text-align: center">Ext. data</th>
+      <th style="text-align: center">Test AP</th>
+      <th style="text-align: center">Validation AP</th>
+      <th style="text-align: center">Contact</th>
+      <th style="text-align: right">References</th>
+      <th style="text-align: center">#Params</th>
+      <th style="text-align: center">Hardware</th>
+      <th>Date</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td style="text-align: center">1</td>
+      <td style="text-align: center"><strong>HyperFusion</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.3204 ± 0.0001</td>
+      <td style="text-align: center">0.3353 ± 0.0002</td>
+      <td style="text-align: center"><a href="mailto:xinwei-z21@mails.tsinghua.edu.cn">Xinwei Zhang (Tsinghua University)</a></td>
+      <td style="text-align: right"><a href="https://github.com/zhangxwww/HyperFusion/blob/master/Multi_Model_Ensemble_on_Hypergraph.pdf">Paper</a>, <a href="https://github.com/zhangxwww/HyperFusion">Code</a></td>
+      <td style="text-align: center">10,887,085</td>
+      <td style="text-align: center">RTX 3080</td>
+      <td>Feb 24, 2024</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">2</td>
+      <td style="text-align: center"><strong>HIG(pre-trained on PCQM4M)</strong></td>
+      <td style="text-align: center">Yes</td>
+      <td style="text-align: center">0.3167 ± 0.0034</td>
+      <td style="text-align: center">0.3252 ± 0.0043</td>
+      <td style="text-align: center"><a href="mailto:yanneswang@tencent.com">Yan Wang (Tencent Youtu Lab)</a></td>
+      <td style="text-align: right"><a href="https://github.com/TencentYoutuResearch/HIG-GraphClassification/blob/main/report/Report_HIG_OGB.pdf">Paper</a>, <a href="https://github.com/TencentYoutuResearch/HIG-GraphClassification">Code</a></td>
+      <td style="text-align: center">119,529,665</td>
+      <td style="text-align: center">Tesla V100 (32GB)</td>
+      <td>Dec 28, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">3</td>
+      <td style="text-align: center"><strong>Graphormer (pre-trained on PCQM4M)</strong></td>
+      <td style="text-align: center">Yes</td>
+      <td style="text-align: center">0.3140 ± 0.0032</td>
+      <td style="text-align: center">0.3227 ± 0.0024</td>
+      <td style="text-align: center"><a href="mailto:shuz@microsoft.com">Shuxin Zheng (Microsoft)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2106.05234">Paper</a>, <a href="https://github.com/microsoft/Graphormer">Code</a></td>
+      <td style="text-align: center">119,529,664</td>
+      <td style="text-align: center">NVIDIA Tesla V100 (16GB GPU)</td>
+      <td>Aug 2, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">4</td>
+      <td style="text-align: center"><strong>PDF</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.3031 ± 0.0026</td>
+      <td style="text-align: center">0.3115 ± 0.0020</td>
+      <td style="text-align: center"><a href="mailto:mqyang1s@163.com">Mingqi Yang</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2305.06102">Paper</a>, <a href="https://github.com/qslim/PDF">Code</a></td>
+      <td style="text-align: center">3,842,048</td>
+      <td style="text-align: center">Tesla A100 (40GB)</td>
+      <td>May 12, 2023</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">5</td>
+      <td style="text-align: center"><strong>PAS</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.3012 ± 0.0039</td>
+      <td style="text-align: center">0.3151 ± 0.0047</td>
+      <td style="text-align: center"><a href="mailto:wangxu01@4paradigm.com">Xu Wang(4Paradigm)</a></td>
+      <td style="text-align: right"><a href="https://github.com/AutoML-Research/PAS-OGB/tree/main/report">Paper</a>, <a href="https://github.com/AutoML-Research/PAS-OGB">Code</a></td>
+      <td style="text-align: center">5,560,960</td>
+      <td style="text-align: center">RTX3090</td>
+      <td>Apr 1, 2022</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">6</td>
+      <td style="text-align: center"><strong>Nested GIN+virtual node (ensemble)</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.3007 ± 0.0037</td>
+      <td style="text-align: center">0.3059 ± 0.0056</td>
+      <td style="text-align: center"><a href="mailto:muhan.zhang@hotmail.com">Muhan Zhang</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/pdf/2110.13197.pdf">Paper</a>, <a href="https://github.com/muhanzhang/NestedGNN">Code</a></td>
+      <td style="text-align: center">44,187,480</td>
+      <td style="text-align: center">NVIDIA Tesla V100 (32GB GPU)</td>
+      <td>Nov 21, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">7</td>
+      <td style="text-align: center">GINE+bot</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2994 ± 0.0019</td>
+      <td style="text-align: center">0.3094 ± 0.0023</td>
+      <td style="text-align: center"><a href="mailto:hao529good@163.com">Hao Zhang</a></td>
+      <td style="text-align: right"><a href="https://github.com/PierreHao/YouGraph/blob/main/report/GMAN%20and%20bag%20of%20tricks%20for%20graph%20classification.pdf">Paper</a>, <a href="https://github.com/PierreHao/YouGraph">Code</a></td>
+      <td style="text-align: center">5,511,680</td>
+      <td style="text-align: center">Tesla V100(32GB GPU)</td>
+      <td>Jul 21, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">8</td>
+      <td style="text-align: center"><strong>CRaWl</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2986 ± 0.0025</td>
+      <td style="text-align: center">0.3075 ± 0.0020</td>
+      <td style="text-align: center"><a href="mailto:toenshoff@informatik.rwth-aachen.de">Jan Tönshoff (RWTH Aachen University)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2102.08786">Paper</a>, <a href="https://github.com/toenshoff/CRaWl">Code</a></td>
+      <td style="text-align: center">6,115,728</td>
+      <td style="text-align: center">Nvidia Tesla V100 (16GB)</td>
+      <td>Mar 27, 2022</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">9</td>
+      <td style="text-align: center"><strong>GatedGCN+</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2981 ± 0.0024</td>
+      <td style="text-align: center">0.3011 ± 0.0037</td>
+      <td style="text-align: center"><a href="mailto:yuankluo@polyu.edu.hk">Yuankai Luo (PolyU)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2502.09263">Paper</a>, <a href="https://github.com/LUOyk1999/tunedGNN-G">Code</a></td>
+      <td style="text-align: center">6,016,860</td>
+      <td style="text-align: center">GeForce RTX 3090</td>
+      <td>Feb 13, 2025</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">10</td>
+      <td style="text-align: center">GINE+ w/ APPNP</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2979 ± 0.0030</td>
+      <td style="text-align: center">0.3126 ± 0.0023</td>
+      <td style="text-align: center"><a href="mailto:liweibin02@baidu.com">Weibin Li (PaddleHelix &amp; PGL)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/pdf/2011.15069.pdf">Paper</a>, <a href="https://github.com/PaddlePaddle/PGL/tree/main/ogb_examples/graphproppred/ogbg_molpcba">Code</a></td>
+      <td style="text-align: center">6,147,029</td>
+      <td style="text-align: center">Tesla V100 (32GB)</td>
+      <td>Mar 15, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">11</td>
+      <td style="text-align: center"><strong>PHC-GNN</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2947 ± 0.0026</td>
+      <td style="text-align: center">0.3068 ± 0.0025</td>
+      <td style="text-align: center"><a href="mailto:tuan.le2@bayer.com">Tuan Le</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2103.16584">Paper</a>, <a href="https://github.com/bayer-science-for-a-better-life/phc-gnn">Code</a></td>
+      <td style="text-align: center">1,690,328</td>
+      <td style="text-align: center">Tesla V100 (32GB)</td>
+      <td>Apr 14, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">12</td>
+      <td style="text-align: center"><strong>GIN-AK</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2930 ± 0.0044</td>
+      <td style="text-align: center">0.3047 ± 0.0007</td>
+      <td style="text-align: center"><a href="mailto:lingxiao@cmu.edu">Lingxiao Zhao</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/pdf/2110.03753v1.pdf">Paper</a>, <a href="https://github.com/GNNAsKernel/GNNAsKernel">Code</a></td>
+      <td style="text-align: center">3,081,029</td>
+      <td style="text-align: center">RTX 3090</td>
+      <td>Oct 11, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">13</td>
+      <td style="text-align: center"><strong>GINE+ w/ virtual nodes</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2917 ± 0.0015</td>
+      <td style="text-align: center">0.3065 ± 0.0030</td>
+      <td style="text-align: center"><a href="mailto:remy@anotherbrain.ai">Rémy Brossard</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2011.15069">Paper</a>, <a href="https://github.com/RBrossard/GINEPLUS">Code</a></td>
+      <td style="text-align: center">6,147,029</td>
+      <td style="text-align: center">GeForce GTX 1080 Ti</td>
+      <td>Dec 1, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">14</td>
+      <td style="text-align: center"><strong>DGN</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2885 ± 0.0030</td>
+      <td style="text-align: center">0.2970 ± 0.0021</td>
+      <td style="text-align: center"><a href="mailto:dominique@valencediscovery.com">Dominique Beaini</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/pdf/2010.02863.pdf">Paper</a>, <a href="https://github.com/Saro00/DGN">Code</a></td>
+      <td style="text-align: center">6,732,696</td>
+      <td style="text-align: center">NVIDIA T4 GPU (16 GB)</td>
+      <td>Mar 4, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">15</td>
+      <td style="text-align: center"><strong>RandomGIN-vn+FLAG</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2881 ± 0.0028</td>
+      <td style="text-align: center">0.3035 ± 0.0047</td>
+      <td style="text-align: center"><a href="mailto:giulia.fracastoro@polito.it">Giulia Fracastoro (Polito)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/pdf/2103.15565.pdf">Paper</a>, <a href="https://github.com/diegovalsesia/ran-gnn-molpcba">Code</a></td>
+      <td style="text-align: center">5,572,026</td>
+      <td style="text-align: center">Titan Xp (12GB GPU)</td>
+      <td>Jul 29, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">16</td>
+      <td style="text-align: center"><strong>DeeperGCN+virtual node+FLAG</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2842 ± 0.0043</td>
+      <td style="text-align: center">0.2952 ± 0.0029</td>
+      <td style="text-align: center"><a href="mailto:kong@cs.umd.edu">Kezhi Kong</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2010.09891">Paper</a>, <a href="https://github.com/devnkong/FLAG">Code</a></td>
+      <td style="text-align: center">5,550,208</td>
+      <td style="text-align: center">NVIDIA Tesla V100 (32GB GPU)</td>
+      <td>Oct 21, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">17</td>
+      <td style="text-align: center"><strong>PNA</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2838 ± 0.0035</td>
+      <td style="text-align: center">0.2926 ± 0.0026</td>
+      <td style="text-align: center"><a href="mailto:dominique@valencediscovery.com">Dominique Beaini</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/pdf/2004.05718.pdf">Paper</a>, <a href="https://github.com/Saro00/DGN">Code</a></td>
+      <td style="text-align: center">6,550,839</td>
+      <td style="text-align: center">NVIDIA T4 GPU (16 GB)</td>
+      <td>Mar 4, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">18</td>
+      <td style="text-align: center"><strong>GIN+virtual node+FLAG</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2834 ± 0.0038</td>
+      <td style="text-align: center">0.2912 ± 0.0026</td>
+      <td style="text-align: center"><a href="mailto:kong@cs.umd.edu">Kezhi Kong</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2010.09891">Paper</a>, <a href="https://github.com/devnkong/FLAG">Code</a></td>
+      <td style="text-align: center">3,374,533</td>
+      <td style="text-align: center">GeForce RTX 2080 Ti (11GB GPU)</td>
+      <td>Oct 21, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">19</td>
+      <td style="text-align: center"><strong>DeeperGCN+virtual node</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2781 ± 0.0038</td>
+      <td style="text-align: center">0.2920 ± 0.0025</td>
+      <td style="text-align: center"><a href="mailto:guohao.li@kaust.edu.sa">Guohao Li - DeepGCNs.org</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2006.07739">Paper</a>, <a href="https://github.com/lightaime/deep_gcns_torch/tree/master/examples/ogb">Code</a></td>
+      <td style="text-align: center">5,550,208</td>
+      <td style="text-align: center">NVIDIA Tesla V100 (32GB GPU)</td>
+      <td>Aug 11, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">20</td>
+      <td style="text-align: center"><strong>GIN+virtual node</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2703 ± 0.0023</td>
+      <td style="text-align: center">0.2798 ± 0.0025</td>
+      <td style="text-align: center"><a href="mailto:weihuahu@cs.stanford.edu">Weihua Hu – OGB team</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/1810.00826">Paper</a>, <a href="https://github.com/snap-stanford/ogb/tree/master/examples/graphproppred/mol">Code</a></td>
+      <td style="text-align: center">3,374,533</td>
+      <td style="text-align: center">GeForce RTX 2080 (11GB GPU)</td>
+      <td>Aug 11, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">21</td>
+      <td style="text-align: center"><strong>GCN+virtual node+FLAG</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2483 ± 0.0037</td>
+      <td style="text-align: center">0.2556 ± 0.0040</td>
+      <td style="text-align: center"><a href="mailto:kong@cs.umd.edu">Kezhi Kong</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2010.09891">Paper</a>, <a href="https://github.com/devnkong/FLAG">Code</a></td>
+      <td style="text-align: center">2,017,028</td>
+      <td style="text-align: center">GeForce RTX 2080 Ti (11GB GPU)</td>
+      <td>Oct 21, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">22</td>
+      <td style="text-align: center">GCN+virtual node</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2424 ± 0.0034</td>
+      <td style="text-align: center">0.2495 ± 0.0042</td>
+      <td style="text-align: center"><a href="mailto:weihuahu@cs.stanford.edu">Weihua Hu – OGB team</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/1609.02907">Paper</a>, <a href="https://github.com/snap-stanford/ogb/tree/master/examples/graphproppred/mol">Code</a></td>
+      <td style="text-align: center">2,017,028</td>
+      <td style="text-align: center">GeForce RTX 2080 (11GB GPU)</td>
+      <td>Aug 11, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">23</td>
+      <td style="text-align: center"><strong>GIN+FLAG</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2395 ± 0.0040</td>
+      <td style="text-align: center">0.2451 ± 0.0042</td>
+      <td style="text-align: center"><a href="mailto:kong@cs.umd.edu">Kezhi Kong</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2010.09891">Paper</a>, <a href="https://github.com/devnkong/FLAG">Code</a></td>
+      <td style="text-align: center">1,923,433</td>
+      <td style="text-align: center">GeForce RTX 2080 Ti (11GB GPU)</td>
+      <td>Oct 21, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">24</td>
+      <td style="text-align: center">ChebNet</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2306 ± 0.0016</td>
+      <td style="text-align: center">0.2372 ± 0.0018</td>
+      <td style="text-align: center"><a href="mailto:contact@xelnilsson.com">Axel Nilsson</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/1606.09375">Paper</a>, <a href="https://github.com/Axeln78/Transferability-of-spectral-gnns">Code</a></td>
+      <td style="text-align: center">1,475,003</td>
+      <td style="text-align: center">GeForce RTX 2070 8GB</td>
+      <td>Dec 28, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">25</td>
+      <td style="text-align: center"><strong>GIN</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2266 ± 0.0028</td>
+      <td style="text-align: center">0.2305 ± 0.0027</td>
+      <td style="text-align: center"><a href="mailto:weihuahu@cs.stanford.edu">Weihua Hu – OGB team</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/1810.00826">Paper</a>, <a href="https://github.com/snap-stanford/ogb/tree/master/examples/graphproppred/mol">Code</a></td>
+      <td style="text-align: center">1,923,433</td>
+      <td style="text-align: center">GeForce RTX 2080 (11GB GPU)</td>
+      <td>Aug 11, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">26</td>
+      <td style="text-align: center"><strong>GCN+FLAG</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2116 ± 0.0017</td>
+      <td style="text-align: center">0.2150 ± 0.0022</td>
+      <td style="text-align: center"><a href="mailto:kong@cs.umd.edu">Kezhi Kong</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2010.09891">Paper</a>, <a href="https://github.com/devnkong/FLAG">Code</a></td>
+      <td style="text-align: center">565,928</td>
+      <td style="text-align: center">GeForce RTX 2080 Ti (11GB GPU)</td>
+      <td>Oct 21, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">27</td>
+      <td style="text-align: center"><strong>MorganFP+Rand. Forest</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2054 ± 0.0004</td>
+      <td style="text-align: center">0.2226 ± 0.0002</td>
+      <td style="text-align: center"><a href="mailto:cmaher@vir.bio">Cyrus Maher</a></td>
+      <td style="text-align: right"><a href="https://pubs.acs.org/doi/10.1021/ci100050t">Paper</a>, <a href="https://github.com/cyrusmaher/ogb-molecule-comp">Code</a></td>
+      <td style="text-align: center">29,440,000</td>
+      <td style="text-align: center">CPU</td>
+      <td>Sep 21, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">28</td>
+      <td style="text-align: center">GCN</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2020 ± 0.0024</td>
+      <td style="text-align: center">0.2059 ± 0.0033</td>
+      <td style="text-align: center"><a href="mailto:weihuahu@cs.stanford.edu">Weihua Hu – OGB team</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/1609.02907">Paper</a>, <a href="https://github.com/snap-stanford/ogb/tree/master/examples/graphproppred/mol">Code</a></td>
+      <td style="text-align: center">565,928</td>
+      <td style="text-align: center">GeForce RTX 2080 (11GB GPU)</td>
+      <td>Aug 11, 2020</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><a name="ogbg-ppa"></a></p>
+
+<hr />
+
+<h3 id="leaderboard-for-ogbg-ppa">Leaderboard for <a href="../graphprop/#ogbg-ppa">ogbg-ppa</a></h3>
+<h5 id="the-multi-class-classification-accuracy-on-the-test-and-validation-sets-the-higher-the-better">The multi-class classification accuracy on the test and validation sets. The higher, the better.</h5>
+
+<h4 id="package-111-1">Package: &gt;=1.1.1</h4>
+
+<table>
+  <thead>
+    <tr>
+      <th style="text-align: center">Rank</th>
+      <th style="text-align: center">Method</th>
+      <th style="text-align: center">Ext. data</th>
+      <th style="text-align: center">Test Accuracy</th>
+      <th style="text-align: center">Validation Accuracy</th>
+      <th style="text-align: center">Contact</th>
+      <th style="text-align: right">References</th>
+      <th style="text-align: center">#Params</th>
+      <th style="text-align: center">Hardware</th>
+      <th>Date</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td style="text-align: center">1</td>
+      <td style="text-align: center"><strong>GatedGCN+</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.8258 ± 0.0055</td>
+      <td style="text-align: center">0.7815 ± 0.0043</td>
+      <td style="text-align: center"><a href="mailto:yuankluo@polyu.edu.hk">Yuankai Luo (PolyU)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2502.09263">Paper</a>, <a href="https://github.com/LUOyk1999/tunedGNN-G">Code</a></td>
+      <td style="text-align: center">5,547,557</td>
+      <td style="text-align: center">GeForce RTX 3090</td>
+      <td>Feb 13, 2025</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">2</td>
+      <td style="text-align: center"><strong>PAS+F2GNN</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.8201 ± 0.0019</td>
+      <td style="text-align: center">0.7720 ± 0.0023</td>
+      <td style="text-align: center"><a href="mailto:wangxu01@4paradigm.com">Xu Wang(4Paradigm &amp;&amp; EE Tsinghua)</a></td>
+      <td style="text-align: right"><a href="https://github.com/AutoML-Research/PAS-OGB/tree/main/report">Paper</a>, <a href="https://github.com/AutoML-Research/PAS-OGB">Code</a></td>
+      <td style="text-align: center">16,346,166</td>
+      <td style="text-align: center">RTX 3090</td>
+      <td>Apr 28, 2022</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">3</td>
+      <td style="text-align: center"><strong>ExpC*+bag of tricks</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.8140 ± 0.0028</td>
+      <td style="text-align: center">0.7811 ± 0.0012</td>
+      <td style="text-align: center"><a href="mailto:hao529good@163.com">Hao Zhang</a></td>
+      <td style="text-align: right"><a href="https://github.com/PierreHao/YouGraph/blob/main/report/GMAN%20and%20bag%20of%20tricks%20for%20graph%20classification.pdf">Paper</a>, <a href="https://github.com/PierreHao/YouGraph">Code</a></td>
+      <td style="text-align: center">3,758,642</td>
+      <td style="text-align: center">Tesla V100(32GB GPU)</td>
+      <td>Jun 21, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">4</td>
+      <td style="text-align: center"><strong>GIN+</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.8107 ± 0.0053</td>
+      <td style="text-align: center">0.7786 ± 0.0095</td>
+      <td style="text-align: center"><a href="mailto:yuankluo@polyu.edu.hk">Yuankai Luo (PolyU)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2502.09263">Paper</a>, <a href="https://github.com/LUOyk1999/tunedGNN-G">Code</a></td>
+      <td style="text-align: center">8,173,605</td>
+      <td style="text-align: center">GeForce RTX 3090</td>
+      <td>Feb 13, 2025</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">5</td>
+      <td style="text-align: center"><strong>GCN+</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.8077 ± 0.0041</td>
+      <td style="text-align: center">0.7586 ± 0.0032</td>
+      <td style="text-align: center"><a href="mailto:yuankluo@polyu.edu.hk">Yuankai Luo (PolyU)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2502.09263">Paper</a>, <a href="https://github.com/LUOyk1999/tunedGNN-G">Code</a></td>
+      <td style="text-align: center">5,549,605</td>
+      <td style="text-align: center">GeForce RTX 3090</td>
+      <td>Feb 13, 2025</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">6</td>
+      <td style="text-align: center"><strong>ExpC</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7976 ± 0.0072</td>
+      <td style="text-align: center">0.7518 ± 0.0080</td>
+      <td style="text-align: center"><a href="mailto:yangmq@mail.dlut.edu.cn">Mingqi Yang</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2012.07219">Paper</a>, <a href="https://github.com/qslim/epcb-gnns">Code</a></td>
+      <td style="text-align: center">1,369,397</td>
+      <td style="text-align: center">NVIDIA Tesla V100 (32GB GPU)</td>
+      <td>Dec 14, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">7</td>
+      <td style="text-align: center"><strong>PAS</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7828 ± 0.0024</td>
+      <td style="text-align: center">0.7523 ± 0.0028</td>
+      <td style="text-align: center"><a href="mailto:wangxu01@4paradigm.com">Xu Wang(4Paradigm)</a></td>
+      <td style="text-align: right"><a href="https://github.com/AutoML-Research/PAS-OGB/tree/main/report">Paper</a>, <a href="https://github.com/AutoML-Research/PAS-OGB">Code</a></td>
+      <td style="text-align: center">3,717,160</td>
+      <td style="text-align: center">RTX 3090</td>
+      <td>Mar 29, 2022</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">8</td>
+      <td style="text-align: center"><strong>DeeperGCN+FLAG</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7752 ± 0.0069</td>
+      <td style="text-align: center">0.7484 ± 0.0052</td>
+      <td style="text-align: center"><a href="mailto:kong@cs.umd.edu">Kezhi Kong</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2010.09891">Paper</a>, <a href="https://github.com/devnkong/FLAG">Code</a></td>
+      <td style="text-align: center">2,336,421</td>
+      <td style="text-align: center">NVIDIA Tesla V100 (32GB GPU)</td>
+      <td>Oct 21, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">9</td>
+      <td style="text-align: center"><strong>DeeperGCN</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7712 ± 0.0071</td>
+      <td style="text-align: center">0.7313 ± 0.0078</td>
+      <td style="text-align: center"><a href="mailto:guohao.li@kaust.edu.sa">Guohao Li - DeepGCNs.org</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2006.07739">Paper</a>, <a href="https://github.com/lightaime/deep_gcns_torch/tree/master/examples/ogb">Code</a></td>
+      <td style="text-align: center">2,336,421</td>
+      <td style="text-align: center">NVIDIA Tesla V100 (32GB GPU)</td>
+      <td>Jun 16, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">10</td>
+      <td style="text-align: center"><strong>GC-T+MCL(6.0)</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7432 ± 0.0033</td>
+      <td style="text-align: center">0.6989 ± 0.0037</td>
+      <td style="text-align: center"><a href="mailto:wbpws@163.com">Shuai Wang(SCMZU)</a></td>
+      <td style="text-align: right"><a href="https://github.com/SCMZU-WS/GT-C/blob/master/report/GCT.pd">Paper</a>, <a href="https://github.com/SCMZU-WS/GT-C">Code</a></td>
+      <td style="text-align: center">4,006,704</td>
+      <td style="text-align: center">RTX 3090</td>
+      <td>Jul 31, 2022</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">11</td>
+      <td style="text-align: center"><strong>GIN+virtual node+FLAG</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7245 ± 0.0114</td>
+      <td style="text-align: center">0.6789 ± 0.0079</td>
+      <td style="text-align: center"><a href="mailto:kong@cs.umd.edu">Kezhi Kong</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2010.09891">Paper</a>, <a href="https://github.com/devnkong/FLAG">Code</a></td>
+      <td style="text-align: center">3,288,042</td>
+      <td style="text-align: center">GeForce RTX 2080 Ti (11GB GPU)</td>
+      <td>Oct 21, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">12</td>
+      <td style="text-align: center"><strong>GIN+virtual node</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.7037 ± 0.0107</td>
+      <td style="text-align: center">0.6678 ± 0.0105</td>
+      <td style="text-align: center"><a href="mailto:weihuahu@cs.stanford.edu">Weihua Hu – OGB team</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/1810.00826">Paper</a>, <a href="https://github.com/snap-stanford/ogb/tree/master/examples/graphproppred/ppa">Code</a></td>
+      <td style="text-align: center">3,288,042</td>
+      <td style="text-align: center">GeForce RTX 2080 (11GB GPU)</td>
+      <td>May 1, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">13</td>
+      <td style="text-align: center"><strong>GCN+virtual node+FLAG</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.6944 ± 0.0052</td>
+      <td style="text-align: center">0.6638 ± 0.0055</td>
+      <td style="text-align: center"><a href="mailto:kong@cs.umd.edu">Kezhi Kong</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2010.09891">Paper</a>, <a href="https://github.com/devnkong/FLAG">Code</a></td>
+      <td style="text-align: center">1,930,537</td>
+      <td style="text-align: center">GeForce RTX 2080 Ti (11GB GPU)</td>
+      <td>Oct 21, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">14</td>
+      <td style="text-align: center"><strong>GIN+FLAG</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.6905 ± 0.0092</td>
+      <td style="text-align: center">0.6465 ± 0.0070</td>
+      <td style="text-align: center"><a href="mailto:kong@cs.umd.edu">Kezhi Kong</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2010.09891">Paper</a>, <a href="https://github.com/devnkong/FLAG">Code</a></td>
+      <td style="text-align: center">1,836,942</td>
+      <td style="text-align: center">GeForce RTX 2080 Ti (11GB GPU)</td>
+      <td>Oct 21, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">15</td>
+      <td style="text-align: center"><strong>GIN</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.6892 ± 0.0100</td>
+      <td style="text-align: center">0.6562 ± 0.0107</td>
+      <td style="text-align: center"><a href="mailto:weihuahu@cs.stanford.edu">Weihua Hu – OGB team</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/1810.00826">Paper</a>, <a href="https://github.com/snap-stanford/ogb/tree/master/examples/graphproppred/ppa">Code</a></td>
+      <td style="text-align: center">1,836,942</td>
+      <td style="text-align: center">GeForce RTX 2080 (11GB GPU)</td>
+      <td>May 1, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">16</td>
+      <td style="text-align: center">GCN+virtual node</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.6857 ± 0.0061</td>
+      <td style="text-align: center">0.6511 ± 0.0048</td>
+      <td style="text-align: center"><a href="mailto:weihuahu@cs.stanford.edu">Weihua Hu – OGB team</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/1609.02907">Paper</a>, <a href="https://github.com/snap-stanford/ogb/tree/master/examples/graphproppred/ppa">Code</a></td>
+      <td style="text-align: center">1,930,537</td>
+      <td style="text-align: center">GeForce RTX 2080 (11GB GPU)</td>
+      <td>May 1, 2020</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">17</td>
+      <td style="text-align: center">GCN</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.6839 ± 0.0084</td>
+      <td style="text-align: center">0.6497 ± 0.0034</td>
+      <td style="text-align: center"><a href="mailto:weihuahu@cs.stanford.edu">Weihua Hu – OGB team</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/1609.02907">Paper</a>, <a href="https://github.com/snap-stanford/ogb/tree/master/examples/graphproppred/ppa">Code</a></td>
+      <td style="text-align: center">479,437</td>
+      <td style="text-align: center">GeForce RTX 2080 (11GB GPU)</td>
+      <td>May 1, 2020</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><a name="ogbg-code2"></a></p>
+
+<hr />
+
+<h3 id="leaderboard-for-ogbg-code2">Leaderboard for <a href="../graphprop/#ogbg-code2">ogbg-code2</a></h3>
+<h5 id="the-f1-score-on-the-test-and-validation-sets-the-higher-the-better">The F1 score on the test and validation sets. The higher, the better.</h5>
+
+<h4 id="package-125">Package: &gt;=1.2.5</h4>
+<h6 id="deprecated-ogbg-code-leaderboard-can-be-found-here">Deprecated <code class="language-plaintext highlighter-rouge">ogbg-code</code> leaderboard can be found <a href="../leader_deprecated/#ogbg-code">here</a>.</h6>
+
+<table>
+  <thead>
+    <tr>
+      <th style="text-align: center">Rank</th>
+      <th style="text-align: center">Method</th>
+      <th style="text-align: center">Ext. data</th>
+      <th style="text-align: center">Test F1 score</th>
+      <th style="text-align: center">Validation F1 score</th>
+      <th style="text-align: center">Contact</th>
+      <th style="text-align: right">References</th>
+      <th style="text-align: center">#Params</th>
+      <th style="text-align: center">Hardware</th>
+      <th>Date</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td style="text-align: center">1</td>
+      <td style="text-align: center"><strong>SAT++ with Magnetic Laplacian</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2222 ± 0.0032</td>
+      <td style="text-align: center">0.2044 ± 0.0020</td>
+      <td style="text-align: center"><a href="mailto:geisler@in.tum.de">Simon Geisler (TU Munich)</a></td>
+      <td style="text-align: right"><a href="https://www.cs.cit.tum.de/fileadmin/w00cfj/daml/code-transformer/TransformersMeetDirectedGraphs_DLG-AAAI23_paper_477.pdf">Paper</a>, <a href="https://arxiv.org/abs/2302.00049">Code</a></td>
+      <td style="text-align: center">14,378,069</td>
+      <td style="text-align: center">4 Google Cloud TPUv4</td>
+      <td>Jan 13, 2023</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">2</td>
+      <td style="text-align: center"><strong>DAGformer</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.2018 ± 0.0021</td>
+      <td style="text-align: center">0.1846 ± 0.0010</td>
+      <td style="text-align: center"><a href="mailto:luoyk@buaa.edu.cn">Yuankai Luo (BUAA)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2210.13148">Paper</a>, <a href="https://github.com/LUOyk1999/DAGformer">Code</a></td>
+      <td style="text-align: center">14,952,882</td>
+      <td style="text-align: center">GeForce RTX 3090</td>
+      <td>Oct 25, 2022</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">3</td>
+      <td style="text-align: center"><strong>SAT</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.1937 ± 0.0028</td>
+      <td style="text-align: center">0.1773 ± 0.0023</td>
+      <td style="text-align: center"><a href="mailto:dexiong.chen@bsse.ethz.ch">Dexiong Chen (ETH Zürich)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2202.03036">Paper</a>, <a href="https://github.com/BorgwardtLab/SAT">Code</a></td>
+      <td style="text-align: center">15,734,000</td>
+      <td style="text-align: center">1 Titan RTX</td>
+      <td>Jun 20, 2022</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">4</td>
+      <td style="text-align: center"><strong>GraphTrans (GCN-Virtual)</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.1830 ± 0.0024</td>
+      <td style="text-align: center">0.1661 ± 0.0012</td>
+      <td style="text-align: center"><a href="mailto:zhwu@berkeley.edu">Zhanghao Wu (UC Berkeley)</a></td>
+      <td style="text-align: right"><a href="https://openreview.net/pdf?id=nYz2_BbZnYk">Paper</a>, <a href="https://github.com/ucbrise/graphtrans">Code</a></td>
+      <td style="text-align: center">9,053,246</td>
+      <td style="text-align: center">Tesla V100 (32GB GPU)</td>
+      <td>Jan 15, 2022</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">5</td>
+      <td style="text-align: center">GMAN+bag of tricks</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.1770 ± 0.0012</td>
+      <td style="text-align: center">0.1631 ± 0.0090</td>
+      <td style="text-align: center"><a href="mailto:hao529good@163.com">Hao Zhang</a></td>
+      <td style="text-align: right"><a href="https://github.com/PierreHao/YouGraph/blob/main/report/GMAN%20and%20bag%20of%20tricks%20for%20graph%20classification.pdf">Paper</a>, <a href="https://github.com/PierreHao/YouGraph">Code</a></td>
+      <td style="text-align: center">63,684,290</td>
+      <td style="text-align: center">Tesla V100 (32GB GPU)</td>
+      <td>Jun 21, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">6</td>
+      <td style="text-align: center"><strong>DAGNN</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.1751 ± 0.0049</td>
+      <td style="text-align: center">0.1607 ± 0.0040</td>
+      <td style="text-align: center"><a href="mailto:veronika.thost@ibm.com">Veronika Thost</a></td>
+      <td style="text-align: right"><a href="https://openreview.net/pdf?id=JbuYF437WB6">Paper</a>, <a href="https://github.com/vthost/DAGNN">Code</a></td>
+      <td style="text-align: center">35,246,814</td>
+      <td style="text-align: center">2 GPUs, Tesla V100 PCIe 16GB</td>
+      <td>Apr 8, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">6</td>
+      <td style="text-align: center"><strong>GraphTrans (GCN)</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.1751 ± 0.0015</td>
+      <td style="text-align: center">0.1599 ± 0.0009</td>
+      <td style="text-align: center"><a href="mailto:zhwu@berkeley.edu">Zhanghao Wu (UC Berkeley)</a></td>
+      <td style="text-align: right"><a href="https://openreview.net/pdf?id=nYz2_BbZnYk">Paper</a>, <a href="https://github.com/ucbrise/graphtrans">Code</a></td>
+      <td style="text-align: center">7,563,746</td>
+      <td style="text-align: center">Tesla V100 (32GB GPU)</td>
+      <td>Jan 15, 2022</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">7</td>
+      <td style="text-align: center">GCN+virtual node</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.1595 ± 0.0018</td>
+      <td style="text-align: center">0.1461 ± 0.0013</td>
+      <td style="text-align: center"><a href="mailto:weihuahu@cs.stanford.edu">Weihua Hu – OGB team</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/1609.02907">Paper</a>, <a href="https://github.com/snap-stanford/ogb/tree/master/examples/graphproppred/code2">Code</a></td>
+      <td style="text-align: center">12,484,310</td>
+      <td style="text-align: center">GeForce RTX 2080 (11GB GPU)</td>
+      <td>Feb 24, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">7</td>
+      <td style="text-align: center"><strong>EGC-M (No Edge Features)</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.1595 ± 0.0019</td>
+      <td style="text-align: center">0.1464 ± 0.0021</td>
+      <td style="text-align: center"><a href="mailto:sat62@cam.ac.uk">Shyam Tailor</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2104.01481">Paper</a>, <a href="https://github.com/shyam196/egc">Code</a></td>
+      <td style="text-align: center">10,986,002</td>
+      <td style="text-align: center">GTX1080Ti/RTX2080Ti</td>
+      <td>Apr 6, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">8</td>
+      <td style="text-align: center"><strong>GIN+virtual node</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.1581 ± 0.0026</td>
+      <td style="text-align: center">0.1439 ± 0.0020</td>
+      <td style="text-align: center"><a href="mailto:weihuahu@cs.stanford.edu">Weihua Hu – OGB team</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/1810.00826">Paper</a>, <a href="https://github.com/snap-stanford/ogb/tree/master/examples/graphproppred/code2">Code</a></td>
+      <td style="text-align: center">13,841,815</td>
+      <td style="text-align: center">GeForce RTX 2080 (11GB GPU)</td>
+      <td>Feb 24, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">9</td>
+      <td style="text-align: center">PNA (No Edge Features)</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.1570 ± 0.0032</td>
+      <td style="text-align: center">0.1453 ± 0.0025</td>
+      <td style="text-align: center"><a href="mailto:sat62@cam.ac.uk">Shyam Tailor</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2104.01481">Paper</a>, <a href="https://github.com/shyam196/egc">Code</a></td>
+      <td style="text-align: center">10,992,050</td>
+      <td style="text-align: center">V100</td>
+      <td>Apr 6, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">10</td>
+      <td style="text-align: center">GAT</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.1569 ± 0.0010</td>
+      <td style="text-align: center">0.1442 ± 0.0017</td>
+      <td style="text-align: center"><a href="mailto:luoyk@buaa.edu.cn">Yuankai Luo (BUAA)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/1710.10903">Paper</a>, <a href="https://github.com/LUOyk1999/ogb/tree/master/examples/graphproppred/code2">Code</a></td>
+      <td style="text-align: center">11,030,210</td>
+      <td style="text-align: center">GeForce RTX 3090</td>
+      <td>Jan 15, 2023</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">11</td>
+      <td style="text-align: center">MPNN-Max (No Edge Features)</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.1552 ± 0.0022</td>
+      <td style="text-align: center">0.1441 ± 0.0016</td>
+      <td style="text-align: center"><a href="mailto:sat62@cam.ac.uk">Shyam Tailor</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2104.01481">Paper</a>, <a href="https://github.com/shyam196/egc">Code</a></td>
+      <td style="text-align: center">10,971,506</td>
+      <td style="text-align: center">GTX1080Ti/RTX2080Ti</td>
+      <td>Apr 6, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">12</td>
+      <td style="text-align: center"><strong>EGC-S (No Edge Features)</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.1528 ± 0.0025</td>
+      <td style="text-align: center">0.1427 ± 0.0020</td>
+      <td style="text-align: center"><a href="mailto:sat62@cam.ac.uk">Shyam Tailor</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/2104.01481">Paper</a>, <a href="https://github.com/shyam196/egc">Code</a></td>
+      <td style="text-align: center">11,156,530</td>
+      <td style="text-align: center">GTX1080Ti/RTX2080Ti</td>
+      <td>Apr 6, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">13</td>
+      <td style="text-align: center">GCN</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.1507 ± 0.0018</td>
+      <td style="text-align: center">0.1399 ± 0.0017</td>
+      <td style="text-align: center"><a href="mailto:weihuahu@cs.stanford.edu">Weihua Hu – OGB team</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/1609.02907">Paper</a>, <a href="https://github.com/snap-stanford/ogb/tree/master/examples/graphproppred/code2">Code</a></td>
+      <td style="text-align: center">11,033,210</td>
+      <td style="text-align: center">GeForce RTX 2080 (11GB GPU)</td>
+      <td>Feb 24, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">14</td>
+      <td style="text-align: center"><strong>GIN</strong></td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.1495 ± 0.0023</td>
+      <td style="text-align: center">0.1376 ± 0.0016</td>
+      <td style="text-align: center"><a href="mailto:weihuahu@cs.stanford.edu">Weihua Hu – OGB team</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/abs/1810.00826">Paper</a>, <a href="https://github.com/snap-stanford/ogb/tree/master/examples/graphproppred/code2">Code</a></td>
+      <td style="text-align: center">12,390,715</td>
+      <td style="text-align: center">GeForce RTX 2080 (11GB GPU)</td>
+      <td>Feb 24, 2021</td>
+    </tr>
+    <tr>
+      <td style="text-align: center">15</td>
+      <td style="text-align: center">DiffPool w/ graphSAGE</td>
+      <td style="text-align: center">No</td>
+      <td style="text-align: center">0.1401 ± 0.0012</td>
+      <td style="text-align: center">0.1405 ± 0.0012</td>
+      <td style="text-align: center"><a href="mailto:nathanaelren@gmail.com">“Nathanael” Yu Ren (Stanford)</a></td>
+      <td style="text-align: right"><a href="https://arxiv.org/pdf/1806.08804, technical report: https://medium.com/@nathanaelren/solving-ogb-function-name-prediction-using-data-augmentation-and-diffpool-hierarchical-pooling-fb20d3a688e1">Paper</a>, <a href="https://github.com/rendude/DiffPool_graphSAGE_CodeBERT_Implementation">Code</a></td>
+      <td style="text-align: center">10,095,826</td>
+      <td style="text-align: center">V100</td>
+      <td>Dec 17, 2023</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+            <!-- <hr> -->
+            <!-- 
+
+
+
+
+
+  
+  
+
+  
+  
+
+  
+  
+
+  
+  
+
+  
+  
+
+  
+  
+
+  
+  
+
+  
+  
+
+  
+  
+    <ul class="pager">
+      
+        
+        
+        <li class="previous">
+          <a href="/docs/leader_linkprop/">
+            <span aria-hidden="true">&larr;</span> Previous
+          </a>
+        </li>
+      
+
+      
+        
+        
+        <li class="next">
+          <a href="/docs/faq/">
+            Next <span aria-hidden="true">&rarr;</span>
+          </a>
+        </li>
+      
+      </ul>
+    <div class="clear"></div>
+    
+ -->
+        </div>
+
+    </div>
+</div>
+
+        </div>
+    </div>
+
+    <footer class="footer">
+    <div class="container">
+
+        <p class="text-center">
+            Open Graph Benchmark 2026 |
+            Powered by <a href="https://github.com/aksakalli/jekyll-doc-theme">Jekyll Doc Theme</a>
+        </p>
+        <!-- <p class="text-muted">Place sticky footer content here.</p> -->
+    </div>
+</footer>
+
+    <script>
+  var baseurl = ''
+</script>
+<script src="https://code.jquery.com/jquery-1.12.4.min.js"></script>
+<script src="/assets/js/bootstrap.min.js "></script>
+<script src="/assets/js/typeahead.bundle.min.js "></script>
+
+<script src="/assets/js/main.js "></script>
+
+</body>
+
+</html>

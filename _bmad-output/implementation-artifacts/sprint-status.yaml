@@ -1,0 +1,108 @@
+# generated: 2026-07-30
+# last_updated: 2026-07-30 (1.3-1.4 done ✓, 1.5 in-progress)
+# project: amazan
+# project_key: NOKEY
+# tracking_system: file-system
+# story_location: {project-root}/_bmad-output/implementation-artifacts
+
+# STATUS DEFINITIONS:
+# ==================
+# Epic Status:
+#   - backlog: Epic not yet started
+#   - in-progress: Epic actively being worked on
+#   - done: All stories in epic completed
+#
+# Epic Status Transitions:
+#   - backlog → in-progress: Automatically when first story is created (via create-story)
+#   - in-progress → done: Manually when all stories reach 'done' status
+#
+# Story Status:
+#   - backlog: Story only exists in epic file
+#   - ready-for-dev: Story file created in stories folder
+#   - in-progress: Developer actively working on implementation
+#   - review: Ready for code review (via Dev's code-review workflow)
+#   - done: Story completed
+#
+# Retrospective Status:
+#   - optional: Can be completed but not required
+#   - done: Retrospective has been completed
+#
+# Action Item Status:
+#   - open: Committed during a retrospective, not yet addressed
+#   - in-progress: Actively being worked on
+#   - done: Completed
+#
+# WORKFLOW NOTES:
+# ===============
+# - Epic transitions to 'in-progress' automatically when first story is created
+# - Stories can be worked in parallel if team capacity allows
+# - Developer typically creates next story after previous one is 'done' to incorporate learnings
+# - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
+# - Retrospective appends its action items to action_items; sprint-status surfaces open ones
+
+generated: 2026-07-30
+last_updated: 2026-07-30
+project: amazan
+project_key: NOKEY
+tracking_system: file-system
+story_location: "{project-root}/_bmad-output/implementation-artifacts"
+
+development_status:
+  # ── Epic 1: Infra Foundation ──────────────────────────────────
+  epic-1: in-progress
+  1-1-project-scaffolding-shared-config: done
+  1-2-k3s-cluster-setup-runbook-led: done
+  1-3-core-services-minio-postgres-qdrant: done
+  1-4-mlflow-tracking-server-dvc-remote-config: done
+  1-5-secrets-management-env-configuration: backlog
+  1-6-platform-services-kfp-kserve-prometheus-grafana: backlog
+  1-7-hf-spaces-tier-1-config-master-runbook: backlog
+  epic-1-retrospective: optional
+
+  # ── Epic 2: Offline Data Pipeline ────────────────────────────
+  epic-2: backlog
+  2-1-category-taxonomy-pipeline: backlog
+  2-2-feature-normalization-pipeline: backlog
+  2-3-bought-together-edges-eval-split: backlog
+  2-4-image-url-probe-embedding-generation: backlog
+  2-5-gnn-training-pipeline: backlog
+  2-6-index-build-pipeline-wiring: backlog
+  2-7-evaluation-pipeline-ranx-mlflow: backlog
+  epic-2-retrospective: optional
+
+  # ── Epic 3: Search & Explain API ─────────────────────────────
+  epic-3: backlog
+  3-1-port-adapters-shared-config-wiring: backlog
+  3-2-annport-qdrant-adapter: backlog
+  3-3-encoderport-bge-m3-text-adapter: backlog
+  3-4-encoderport-clip-image-adapter: backlog
+  3-5-rerankerport-bge-reranker-v2-m3-adapter: backlog
+  3-6-search-endpoint-text-query: backlog
+  3-7-search-endpoint-image-query: backlog
+  3-8-similar-endpoint-find-similar-axis-selection: backlog
+  3-9-explain-endpoint-per-candidate-rationale: backlog
+  3-10-deployment-tier-switching-verification: backlog
+  epic-3-retrospective: optional
+
+  # ── Epic 4: Search Web UI ───────────────────────────────────
+  epic-4: backlog
+  4-1-frontend-scaffolding-theme-foundation: backlog
+  4-2-api-client-layer: backlog
+  4-3-product-card-component: backlog
+  4-4-product-grid-component: backlog
+  4-5-search-bar-component: backlog
+  4-6-results-page-grid-state-handling: backlog
+  4-7-signal-chip-explanation-panel: backlog
+  4-8-similarity-axis-switcher: backlog
+  4-9-filter-bar-sort-dropdown: backlog
+  4-10-responsive-layout-accessibility: backlog
+  epic-4-retrospective: optional
+
+  # ── Epic 5: The Ride ─────────────────────────────────────────
+  epic-5: backlog
+  5-1-canvas-2d-constellation-engine: backlog
+  5-2-hero-layout-entry-idle-animations: backlog
+  5-3-query-constellation-transition-grid-handoff: backlog
+  5-4-accessibility-prefers-reduced-motion-fallback: backlog
+  5-5-responsive-hero-spa-integration: backlog
+  epic-5-retrospective: optional

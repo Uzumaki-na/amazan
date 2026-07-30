@@ -1,0 +1,14 @@
+# amazan offline pipeline — KFP DAG definition
+# Wired in Story 2.6 (Index Build & Pipeline Wiring)
+# Stages listed in execution order:
+#   1. load_raw
+#   2. category_labels
+#   3. normalize_features
+#   4. bought_together_edges
+#   5. probe_urls
+#   6. embed_text
+#   7. embed_images
+#   8. train_gnn
+#   9. embed_graph
+#  10. build_index
+#  11. evaluate

@@ -1,0 +1,100 @@
+---
+project_name: 'amazan'
+user_name: 'Kami'
+date: '2026-07-30'
+sections_completed: ['technology_stack', 'critical_rules']
+existing_patterns_found: 24
+---
+
+# Project Context for AI Agents
+
+_Unobvious rules AI agents must follow when implementing code. NOT a general README._
+
+## Technology Stack & Versions
+
+### Backend (Python 3.12, uv workspace)
+- **API**: FastAPI 0.140.13, uvicorn 0.51.0, httpx 0.28.1
+- **Validation**: pydantic 2.13.4, pydantic-settings 2.14.2
+- **Data**: polars 1.43.1 (NO pandas — import polars as pl, never pd)
+- **Observability**: prometheus-fastapi-instrumentator 8.1.0
+- **CLI**: typer 0.27.0
+- **Testing**: pytest 9.1.1, ruff 0.16.0
+
+### ML / Encoders / Eval
+- torch 2.13.0, transformers 5.14.1
+- open-clip-torch 3.3.0 (ViT-B/16)
+- FlagEmbedding 1.4.0 (BGE-M3, BGE-Reranker-v2-M3)
+- torch-geometric 2.8.0.post1 (GNN)
+- onnxruntime-gpu 1.28.0 / onnxruntime (CPU)
+- faiss-cpu 1.14.3 (alt ANN)
+- qdrant-client 1.18.0 (server + embedded modes)
+- ranx 0.3.21 (eval), pytrec-eval 0.5 (alt)
+- safetensors 0.8.0
+
+### MLOps / Data / Infra
+- mlflow 3.14.0 (tracking + registry + artifacts), dvc 3.67.1
+- s3fs, minio client 7.2.20, boto3 1.43.58
+- psycopg 3.3.4, sqlalchemy 2.0.51
+- kfp 2.17.0, kubeflow-katib 0.19.0, kserve 0.19.0
+- **k3s v1.36.2+k3s1, Helm v4.2.3**
+
+### Frontend (web/)
+- Vite 8.1.5, React 19.2.8, Tailwind 4.3.3
+- framer-motion 12.43.0, gsap 3.15.0 (optional)
+- **shadcn/ui components on Tailwind 4.3** (locked; every component ships as owned file)
+- Constellation vignette: **native Canvas-2D, NOT three.js** (~5KB, no library)
+- Typography: Inter Variable (headings/body) + system-ui (UI chrome) + JetBrains Mono (signal values)
+- Inter Variable from Google Fonts, wght 100-900; JetBrains Mono 400-700
+
+## Critical Implementation Rules
+
+### Architecture — MUST follow (stable ADs from ARCHITECTURE-SPINE)
+- **AD-1 — Dual-paradigm topology**: Online = hexagonal (`api/` depends only on `core/` ports); Offline = pipes-and-filters (`offline/`). Both depend on `core/`, never each other. `web/` depends on `api/` over HTTP only.
+- **AD-2 — Offline owns all artifacts, online reads only**: Index mutated only offline. No upsert/create collection reachable from hot path.
+- **AD-3 — Three named ports, config-switched adapters**: ANNPort / EncoderPort / RerankerPort in `core/`. Adding an adapter = new adapter in `core/`, never an `api/` change.
+- **AD-4 — Shared config + secrets**: `core/config/shared.yaml` (dims, HNSW params, deployment.tier, Qdrant field schema). Secrets in gitignored `.env` via pydantic-settings. NEVER in YAML.
+- **AD-5 — Two deployment tiers**: Tier 0 = local k3s GPU fp16; Tier 1 = HF Spaces CPU, Qdrant EMBEDDED read-only, CPU adapters. Same codebase, adapter-switched.
+- **AD-10 — Qdrant two-tier**: One collection, ASIN string IDs, 3 vectors: text_dense 1024-d fp16 (BGE-M3), image 512-d fp16 (ViT-B/16), graph 64-d fp16 (GNN). Sparse vectors in Qdrant sparse index.
+
+### Hardware binding constraint
+- **RTX 4050 6GB VRAM** — ALL inference must fit this. Larger models CUT.
+- **24GB system RAM** — Qdrant + HNSW index ~4.5GB in system RAM.
+- NFR: p95 search ≤ 300ms (embed → ANN → rerank top-50). ANN recall@10 ≥ 0.95 vs brute-force.
+
+### Code conventions
+- **No pandas** — use polars (`import polars as pl`)
+- **Source tree**: `api/ offline/ core/ charts/ deploy/ web/`
+- **No loose image files** — stream-decode at ingest, discard bytes, persist only embedding tensor + hot-linked imgUrl
+- **Type hints required** on all public functions. pydantic for config schemas.
+- **Stop using bare `python` on Windows** — use `uv run python`
+
+### UX / Frontend rules
+- shadcn/ui components are owned files, not re-exported — each component is a separate file in components/
+- Constellation vignette is Canvas-2D (no Three.js), 400-500 lines
+- Hard handoff: constellation → grid after animation, never explorable graph
+- Signal chips always visible: Category match (blue #6366f1), Budget fit (green #22c55e), Certification (amber #f59e0b)
+- Colors: Canvas #08090a, Surface #121212, Border #1e1e1e, Accent #7c3aed → hover #8b5cf6
+- Text: primary #fafafa, secondary #a1a1aa
+
+### Infrastructure
+- All dev infra = k3s + Helm; docker-compose dropped (AD-6)
+- Offline DAG = KFP (Kubeflow Pipelines); DVC = data/versioning; MLflow = metrics+registry
+- MinIO buckets: s3://amazan-artifacts/ (embeddings/models), s3://amazan-mlflow/, s3://amazan-data/ (DVC remote)
+- Prometheus + Grafana on k3s for p95 latency + RAM/VRAM dashboards
+- Human-in-the-loop (AD-14): agent codes infra-as-code, delivers runbooks for steps it cannot self-run (k3s install, helm install, .env config). Never assume infra is running.
+
+### Model / evaluation rules
+- Encoders stay HF safetensors; GNN = torch.save(state_dict) + PyG class
+- Eval via ranx KFP stage: nDCG@10, recall@10, MRR@10 over held-out bought-together slice (FR-P3)
+- Reported: BM25 baseline → dense (BGE-M3) → +rerank → +GNN. Each Δ small, honest. No SOTA claims.
+- Model registry: amazan/clip-vit-b16, amazan/bge-m3, amazan/bge-reranker-v2-m3, amazan/gnn-product-encoder (aliased "production")
+
+### Do NOT (rejected/out-of-scope)
+- No BEIR-leaderboard parity claims
+- No SOTA-grade retrieval claims
+- No ColBERT multi-vec (deferred)
+- No docker-compose (k3s only)
+- No pandas
+- No secrets in YAML
+- No live graph traversal on hot path
+- No "shop now" / "add to cart" — this is a discovery engine

@@ -1,0 +1,104 @@
+"""Shared pydantic configuration model — loads static YAML + env secrets."""
+
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def load_shared_yaml() -> dict[str, Any]:
+    """Load non-secret static config from shared.yaml."""
+    path = Path(__file__).resolve().parent / "shared.yaml"
+    with open(path) as f:
+        return yaml.safe_load(f)
+
+
+class SharedConfig(BaseSettings):
+    """Single source of truth for amazan configuration.
+
+    Priority (lower number wins):
+      1. .env / environment variables (secrets, overrides)
+      2. shared.yaml (static defaults, checked in)
+    """
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # ── Deployment ──────────────────────────────────────────────
+    deployment_tier: Literal["k3s-gpu", "hf-spaces-cpu"] = "k3s-gpu"
+
+    # ── MinIO ──────────────────────────────────────────────────
+    minio_root_user: str = "minioadmin"
+    minio_root_password: str = ""
+    minio_endpoint: str = "http://localhost:9000"
+    aws_access_key_id: str = ""
+    aws_secret_access_key: str = ""
+
+    # ── Postgres ────────────────────────────────────────────────
+    pg_host: str = "localhost"
+    pg_port: int = 5432
+    pg_database: str = "mlflow"
+    pg_user: str = "mlflow"
+    pg_password: str = ""
+
+    # ── Qdrant ──────────────────────────────────────────────────
+    qdrant_url: str = "http://localhost:6333"
+
+    # ── MLflow ──────────────────────────────────────────────────
+    mlflow_tracking_uri: str = "http://localhost:5000"
+    mlflow_s3_endpoint_url: str = ""
+
+    # ── HuggingFace ─────────────────────────────────────────────
+    hf_token: str = ""
+
+    # ── Qdrant static config (from YAML, rarely overridden) ────
+    qdrant_collection: str = "amazan-products"
+    text_dense_dims: int = 1024
+    image_dims: int = 512
+    graph_dims: int = 64
+    hnsw_m: int = 16
+    hnsw_ef_construction: int = 200
+    hnsw_ef_search: int = 256
+
+    # ── Search defaults ─────────────────────────────────────────
+    default_axis: str = "textual"
+    confidence_threshold: float = 0.65
+    rerank_top_k: int = 50
+
+    @classmethod
+    def create(cls) -> "SharedConfig":
+        """Factory: load static YAML defaults, then overlay env vars."""
+        raw = load_shared_yaml()
+        q = raw.get("qdrant", {})
+        s = raw.get("search", {})
+
+        return cls(
+            deployment_tier=raw.get("deployment", {}).get("tier", "k3s-gpu"),
+            qdrant_collection=q.get("collection", "amazan-products"),
+            text_dense_dims=q.get("vectors", {}).get("text_dense", {}).get("dims", 1024),
+            image_dims=q.get("vectors", {}).get("image", {}).get("dims", 512),
+            graph_dims=q.get("vectors", {}).get("graph", {}).get("dims", 64),
+            hnsw_m=q.get("hnsw", {}).get("m", 16),
+            hnsw_ef_construction=q.get("hnsw", {}).get("ef_construction", 200),
+            hnsw_ef_search=q.get("hnsw", {}).get("ef_search", 256),
+            default_axis=s.get("default_axis", "textual"),
+            confidence_threshold=s.get("confidence_threshold", 0.65),
+            rerank_top_k=s.get("rerank_top_k", 50),
+        )
+
+    @property
+    def is_k3s_gpu(self) -> bool:
+        return self.deployment_tier == "k3s-gpu"
+
+    @property
+    def is_hf_spaces(self) -> bool:
+        return self.deployment_tier == "hf-spaces-cpu"
+
+    @property
+    def effective_rerank_k(self) -> int:
+        return self.rerank_top_k if self.is_k3s_gpu else 20

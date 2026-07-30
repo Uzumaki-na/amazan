@@ -1,0 +1,31 @@
+# One-shot Job to create MinIO buckets: amazan-data, amazan-artifacts, amazan-mlflow
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: minio-buckets
+  namespace: amazan-infra
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: mc
+          image: minio/mc
+          command:
+            - /bin/sh
+            - -c
+            - |
+              mc alias set amazan http://minio.amazan-infra.svc.cluster.local:9000 \
+                "$(cat /mnt/secrets/rootUser)" "$(cat /mnt/secrets/rootPassword)"
+              mc mb amazan/amazan-data --ignore-existing
+              mc mb amazan/amazan-artifacts --ignore-existing
+              mc mb amazan/amazan-mlflow --ignore-existing
+              echo "=== Buckets ==="
+              mc ls amazan/
+          volumeMounts:
+            - name: minio-credentials
+              mountPath: /mnt/secrets
+      volumes:
+        - name: minio-credentials
+          secret:
+            secretName: minio
