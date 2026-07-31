@@ -3,7 +3,9 @@ name = "amazan"
 version = "0.1.0"
 description = "Multi-modal product discovery engine"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "boto3>=1.43.46",
+]
 
 [project.optional-dependencies]
 dev = ["ruff>=0.16.0"]
@@ -17,7 +19,7 @@ offline = { workspace = true }
 api = { workspace = true }
 
 [dependency-groups]
-dev = ["ruff>=0.16.0", "dvc>=3.67.1"]
+dev = ["ruff>=0.16.0", "dvc>=3.67.1", "dvc-s3>=3.2.1"]
 
 [tool.ruff]
 line-length = 100

@@ -1,0 +1,5 @@
+outs:
+- md5: 28cb6c382265018188af0dd9c8b51fe0
+  size: 2541249
+  hash: md5
+  path: asin2category_matched.parquet

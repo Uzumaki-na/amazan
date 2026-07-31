@@ -1,0 +1,26 @@
+schema: '2.0'
+stages:
+  category_labels:
+    cmd: uv run python -u offline/stages/category_labels.py --build-only
+    deps:
+    - path: Data(amazan)/mcauley/asin2category_matched.parquet
+      hash: md5
+      md5: 28cb6c382265018188af0dd9c8b51fe0
+      size: 2541249
+    - path: Data(amazan)/mcauley/progress.json
+      hash: md5
+      md5: 9917a1be4be63659c1d7fed5dfca9cb2
+      size: 2432333
+    - path: Data(amazan)/metadata.parquet
+      hash: md5
+      md5: f208d007f4c464707503360bef5c4abd
+      size: 139765814
+    - path: offline/stages/category_labels.py
+      hash: md5
+      md5: 4124c68b1f6aa3cf2e437b88e223d613
+      size: 15909
+    outs:
+    - path: Data(amazan)/taxonomy/category_labels.parquet
+      hash: md5
+      md5: 18305172b8e9c25c957cfed92664966e
+      size: 17862

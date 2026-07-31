@@ -1,0 +1,5 @@
+outs:
+- md5: 9917a1be4be63659c1d7fed5dfca9cb2
+  size: 2432333
+  hash: md5
+  path: progress.json

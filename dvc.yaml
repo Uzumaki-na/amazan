@@ -1,0 +1,18 @@
+# amazan offline pipeline — DVC stages
+# Remote: s3://amazan-data (endpoint minio.amazan-infra.svc.cluster.local:9000)
+# Pushing to MinIO requires a k8s port-forward (see deploy/runbook.md).
+#
+# NOTE: category_labels --build-only rebuilds the taxonomy from the persisted
+# acquisition artifacts (progress.json votes + asin2category_matched.parquet).
+# The 72GB meta download is a one-time runbook step (main(), no flag) — it is
+# NOT part of `dvc repro`, so repro stays cheap and deterministic.
+stages:
+  category_labels:
+    cmd: uv run python -u offline/stages/category_labels.py --build-only
+    deps:
+      - offline/stages/category_labels.py
+      - Data(amazan)/metadata.parquet
+      - Data(amazan)/mcauley/asin2category_matched.parquet
+      - Data(amazan)/mcauley/progress.json
+    outs:
+      - Data(amazan)/taxonomy/category_labels.parquet

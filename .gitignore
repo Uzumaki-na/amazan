@@ -32,3 +32,8 @@ Thumbs.db
 # DVC
 .dvc/cache/
 .dvc/tmp/
+
+# Claude (agent tools, skills, plugins — IDE-specific, not project source)
+.claude/skills/
+.claude/plugins/
+.claude/worktrees/

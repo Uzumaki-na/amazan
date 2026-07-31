@@ -1,0 +1,6 @@
+# DVC-managed data: actual files live in MinIO (s3://amazan-data). Git tracks
+# only the .dvc pointer files; the data itself is restored via `dvc pull`.
+/**
+!**/.gitignore
+!**/
+!*.dvc

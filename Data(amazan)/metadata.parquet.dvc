@@ -1,0 +1,5 @@
+outs:
+- md5: f208d007f4c464707503360bef5c4abd
+  size: 139765814
+  hash: md5
+  path: metadata.parquet

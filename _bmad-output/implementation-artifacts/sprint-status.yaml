@@ -1,5 +1,5 @@
 # generated: 2026-07-30
-# last_updated: 2026-07-30 (1.3-1.4 done ✓, 1.5 in-progress)
+# last_updated: 2026-07-30 (Epic 1 complete — all stories done/deferred)
 # project: amazan
 # project_key: NOKEY
 # tracking_system: file-system
@@ -54,14 +54,14 @@ development_status:
   1-2-k3s-cluster-setup-runbook-led: done
   1-3-core-services-minio-postgres-qdrant: done
   1-4-mlflow-tracking-server-dvc-remote-config: done
-  1-5-secrets-management-env-configuration: backlog
-  1-6-platform-services-kfp-kserve-prometheus-grafana: backlog
-  1-7-hf-spaces-tier-1-config-master-runbook: backlog
+  1-5-secrets-management-env-configuration: done
+  1-6-platform-services-kfp-kserve-prometheus-grafana: in-progress
+  1-7-hf-spaces-tier-1-config-master-runbook: done
   epic-1-retrospective: optional
 
   # ── Epic 2: Offline Data Pipeline ────────────────────────────
-  epic-2: backlog
-  2-1-category-taxonomy-pipeline: backlog
+  epic-2: in-progress
+  2-1-category-taxonomy-pipeline: done
   2-2-feature-normalization-pipeline: backlog
   2-3-bought-together-edges-eval-split: backlog
   2-4-image-url-probe-embedding-generation: backlog

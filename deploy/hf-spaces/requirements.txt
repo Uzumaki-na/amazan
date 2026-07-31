@@ -1,0 +1,33 @@
+# amazan CPU-only requirements for HuggingFace Spaces
+# Used by: deploy/hf-spaces/Dockerfile
+# All versions pinned to match the workspace uv.lock
+
+# ── Framework ────────────────────────────────────────────
+fastapi==0.140.13
+uvicorn==0.51.0
+httpx==0.28.1
+prometheus-client==0.26.0
+prometheus-fastapi-instrumentator==8.1.0
+
+# ── Config ───────────────────────────────────────────────
+pydantic==2.13.4
+pydantic-settings==2.14.2
+pyyaml==6.0
+
+# ── ML (CPU) ─────────────────────────────────────────────
+# Install torch separately: pip install torch --index-url https://download.pytorch.org/whl/cpu
+torch==2.13.0                          # CPU-only via --index-url
+transformers==5.14.1
+open-clip-torch==3.3.0
+FlagEmbedding==1.4.0
+torch-geometric==2.8.0.post1
+faiss-cpu==1.14.3                      # CPU-only ANN fallback
+onnxruntime==1.28.0                    # NOT onnxruntime-gpu
+
+# ── Vector DB ────────────────────────────────────────────
+qdrant-client==1.18.0                  # Embedded mode for Tier 1
+
+# ── MLOps ────────────────────────────────────────────────
+mlflow==3.14.0
+boto3==1.43.58
+s3fs==2026.7.0

@@ -1,0 +1,5 @@
+outs:
+- md5: ff4419851ea855361ab8fae59167b518
+  size: 1246846569
+  hash: md5
+  path: asin2category.json
