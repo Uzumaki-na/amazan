@@ -62,7 +62,7 @@ development_status:
   # ── Epic 2: Offline Data Pipeline ────────────────────────────
   epic-2: in-progress
   2-1-category-taxonomy-pipeline: done
-  2-2-feature-normalization-pipeline: backlog
+  2-2-feature-normalization-pipeline: done
   2-3-bought-together-edges-eval-split: backlog
   2-4-image-url-probe-embedding-generation: backlog
   2-5-gnn-training-pipeline: backlog

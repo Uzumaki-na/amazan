@@ -16,3 +16,14 @@ stages:
       - Data(amazan)/mcauley/progress.json
     outs:
       - Data(amazan)/taxonomy/category_labels.parquet
+
+  normalize_features:
+    cmd: uv run python -u offline/stages/normalize_features.py
+    deps:
+      - offline/stages/normalize_features.py
+      - Data(amazan)/metadata.parquet
+      - Data(amazan)/mcauley/filtered_meta.parquet
+    outs:
+      - Data(amazan)/features/features.parquet
+      - Data(amazan)/features/enriched.parquet
+      - Data(amazan)/features/schema.json

@@ -24,3 +24,31 @@ stages:
       hash: md5
       md5: 18305172b8e9c25c957cfed92664966e
       size: 17862
+  normalize_features:
+    cmd: uv run python -u offline/stages/normalize_features.py
+    deps:
+    - path: Data(amazan)/mcauley/filtered_meta.parquet
+      hash: md5
+      md5: ac36bf15ee8894ad254adabd5ba7e3d2
+      size: 26787364
+    - path: Data(amazan)/metadata.parquet
+      hash: md5
+      md5: f208d007f4c464707503360bef5c4abd
+      size: 139765814
+    - path: offline/stages/normalize_features.py
+      hash: md5
+      md5: 078929b237769ed6baf70204d54cb2be
+      size: 6600
+    outs:
+    - path: Data(amazan)/features/enriched.parquet
+      hash: md5
+      md5: dad0775f14561590fc2267c892c06406
+      size: 94737502
+    - path: Data(amazan)/features/features.parquet
+      hash: md5
+      md5: a53e2110ba7ddbf7a84c8649357a06ca
+      size: 12799302
+    - path: Data(amazan)/features/schema.json
+      hash: md5
+      md5: 09b18419ae3530c89673e2f6f3762673
+      size: 990
