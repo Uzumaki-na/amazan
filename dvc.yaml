@@ -27,3 +27,23 @@ stages:
       - Data(amazan)/features/features.parquet
       - Data(amazan)/features/enriched.parquet
       - Data(amazan)/features/schema.json
+
+  # ML stages need .venv-ml (Python 3.12 + CUDA torch), not the shared 3.14 venv.
+  embed_text:
+    cmd: .venv-ml\Scripts\python.exe -u offline/stages/embed_text.py
+    deps:
+      - offline/stages/embed_text.py
+      - Data(amazan)/features/enriched.parquet
+    outs:
+      - Data(amazan)/embeddings/text.parquet
+      - Data(amazan)/embeddings/text.schema.json
+
+  embed_images:
+    cmd: .venv-ml\Scripts\python.exe -u offline/stages/embed_images.py
+    deps:
+      - offline/stages/embed_images.py
+      - Data(amazan)/features/enriched.parquet
+    outs:
+      - Data(amazan)/embeddings/image.parquet
+      - Data(amazan)/embeddings/image.schema.json
+      - Data(amazan)/embeddings/dead_images.log

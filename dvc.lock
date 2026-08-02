@@ -52,3 +52,47 @@ stages:
       hash: md5
       md5: 09b18419ae3530c89673e2f6f3762673
       size: 990
+  embed_text:
+    cmd: .venv-ml\Scripts\python.exe -u offline/stages/embed_text.py
+    deps:
+    - path: Data(amazan)/features/enriched.parquet
+      hash: md5
+      md5: dad0775f14561590fc2267c892c06406
+      size: 94737502
+    - path: offline/stages/embed_text.py
+      hash: md5
+      md5: 2b38120f1c4cbf68291439e194460730
+      size: 3967
+    outs:
+    - path: Data(amazan)/embeddings/text.parquet
+      hash: md5
+      md5: a289584645c0b32ce51aa0f2e180d2bf
+      size: 2563739789
+    - path: Data(amazan)/embeddings/text.schema.json
+      hash: md5
+      md5: 49e1824c8d7b7bede0c2b6190985dbe2
+      size: 198
+  embed_images:
+    cmd: .venv-ml\Scripts\python.exe -u offline/stages/embed_images.py
+    deps:
+    - path: Data(amazan)/features/enriched.parquet
+      hash: md5
+      md5: dad0775f14561590fc2267c892c06406
+      size: 94737502
+    - path: offline/stages/embed_images.py
+      hash: md5
+      md5: 85318128f0d50cdb579f30135c3ea562
+      size: 10483
+    outs:
+    - path: Data(amazan)/embeddings/dead_images.log
+      hash: md5
+      md5: 22323bab2e6006688b4583e50523d120
+      size: 4746
+    - path: Data(amazan)/embeddings/image.parquet
+      hash: md5
+      md5: 140f928749eba69710e7052f6473f22c
+      size: 1281558932
+    - path: Data(amazan)/embeddings/image.schema.json
+      hash: md5
+      md5: 294dd49656fc52dceef2b17dee34f454
+      size: 190

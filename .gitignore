@@ -9,6 +9,7 @@ build/
 # Environment
 .env
 .venv/
+.venv-ml/
 venv/
 
 # uv
@@ -28,6 +29,10 @@ Thumbs.db
 .bmad-loop/runs/
 .bmad-loop/cache/
 .bmad-loop/policy.toml
+
+# bmad framework + generated artifacts (agent tooling, not project source)
+_bmad/
+_bmad-output/
 
 # DVC
 .dvc/cache/

@@ -1,11 +1,11 @@
 {
     "schema_version": 2,
-    "commit": "",
-    "indexed_at": "2026-07-30T09:46:15Z",
+    "commit": "a87ab2d2cb078364adbce3bbd22e6607b70e8b0c",
+    "indexed_at": "2026-08-02T12:31:56Z",
     "project": "C-Users-panav-proj-amazan",
-    "nodes": 1519,
-    "edges": 1588,
-    "original_size": 2293760,
-    "compressed_size": 171962,
-    "compression_level": 9
+    "nodes": 2056,
+    "edges": 2816,
+    "original_size": 4980736,
+    "compressed_size": 693364,
+    "compression_level": 3
 }
