@@ -1,0 +1,6 @@
+outs:
+- md5: 970a0597422464ae3bbc3dfb5dc57d95.dir
+  size: 448277637
+  nfiles: 20
+  hash: md5
+  path: reviews

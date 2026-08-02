@@ -47,3 +47,14 @@ stages:
       - Data(amazan)/embeddings/image.parquet
       - Data(amazan)/embeddings/image.schema.json
       - Data(amazan)/embeddings/dead_images.log
+
+  # Story 2.3: co-purchase edges from verified-purchase reviews + per-category
+  # 80/20 split. reviews/ is DVC-tracked (acquisition output, like the 72GB meta).
+  bought_together_edges:
+    cmd: uv run python -u offline/stages/bought_together_edges.py
+    deps:
+      - offline/stages/bought_together_edges.py
+      - Data(amazan)/mcauley/reviews
+    outs:
+      - Data(amazan)/graph/bought-together-edges.parquet
+      - Data(amazan)/graph/bought-together.schema.json

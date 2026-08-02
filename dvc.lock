@@ -96,3 +96,24 @@ stages:
       hash: md5
       md5: 294dd49656fc52dceef2b17dee34f454
       size: 190
+  bought_together_edges:
+    cmd: uv run python -u offline/stages/bought_together_edges.py
+    deps:
+    - path: Data(amazan)/mcauley/reviews
+      hash: md5
+      md5: 970a0597422464ae3bbc3dfb5dc57d95.dir
+      size: 448277637
+      nfiles: 20
+    - path: offline/stages/bought_together_edges.py
+      hash: md5
+      md5: 403e6db32929b630d2477d7d51375a2e
+      size: 7215
+    outs:
+    - path: Data(amazan)/graph/bought-together-edges.parquet
+      hash: md5
+      md5: 6d4bca92a5704a289403d8808780c22d
+      size: 19785374
+    - path: Data(amazan)/graph/bought-together.schema.json
+      hash: md5
+      md5: 59d386291f90ae880ad0e612101ecb9a
+      size: 373
