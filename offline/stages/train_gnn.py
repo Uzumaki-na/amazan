@@ -1,0 +1,397 @@
+"""Story 2.5 — Per-category GraphSAGE on co-purchase edges + full-corpus embedding.
+
+Two modes (same DVC-visible script):
+  train_gnn.py            -> train (writes model.pt + metrics.json + train-gnn.schema.json)
+  train_gnn.py --embed    -> full-corpus inference (reads model.pt, writes graph.parquet)
+
+Design (measured 2026-08-02; deviations from the AC recorded here):
+- AC says "heterogeneous GraphSAGE", but Story 2.3 materialized ONLY
+  product<->product co-purchase edges (single node/edge type). Per decision this
+  is a HOMOGENEOUS GraphSAGE (SAGEConv) — the honest re-scope, same spirit as the
+  bought_together=0% discovery.
+- Node features = the precomputed BGE-M3 text embedding (1024-d, text.parquet).
+  Enriched feature columns are ranking/display metadata, not embedding inputs.
+- 19 per-category models (the 19 edge categories). Product -> category is a
+  PARTITION, asserted to cover all 1,356,431 products exactly once:
+    * products appearing in edges -> their edge's category_id (each product is in
+      exactly ONE review file, so all its edges share one category).
+    * edge-less products -> depth-1 of their fine category_id (taxonomy walk).
+  The two taxonomies DISAGREE on ~15% of edge endpoints (measured), so connected
+  products are assigned by edge and only edge-less ones by taxonomy.
+- Training: link prediction (BCE + in-batch negatives) on the 80% train split.
+  Validation recall@10 ranks every test edge against ALL nodes using embeddings
+  from the TRAIN graph only — full-graph embeddings would leak the test edge.
+- Inference embeds from the FULL graph (train+test) — there is no held-out set
+  in production.
+
+Outputs:
+  models/gnn-product-encoder/model.pt     {categories, config, state_dicts}
+  models/gnn-product-encoder/metrics.json per-category loss/recall/time/vram
+  graph/train-gnn.schema.json             training slice stats
+  embeddings/graph.parquet + graph.schema.json   (--embed mode)
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import polars as pl
+import torch
+import torch.nn.functional as F
+
+ROOT = Path(__file__).resolve().parents[2]
+DATA = ROOT / "Data(amazan)"
+EDGES = DATA / "graph" / "bought-together-edges.parquet"
+TAXONOMY = DATA / "taxonomy" / "category_labels.parquet"
+ENRICHED = DATA / "features" / "enriched.parquet"
+TEXT = DATA / "embeddings" / "text.parquet"
+MODEL_DIR = DATA / "models" / "gnn-product-encoder"
+MODEL_PATH = MODEL_DIR / "model.pt"
+METRICS_PATH = MODEL_DIR / "metrics.json"
+TRAIN_SCHEMA = DATA / "graph" / "train-gnn.schema.json"
+GRAPH_OUT = DATA / "embeddings" / "graph.parquet"
+GRAPH_SCHEMA = DATA / "embeddings" / "graph.schema.json"
+
+INPUT_DIM = 1024
+HIDDEN_DIM = 256
+OUT_DIM = 64
+N_LAYERS = 2
+BATCH_SIZE = 1024
+NUM_NEIGHBORS = [15, 10]
+EPOCHS = 10
+LR = 1e-3
+SEED = 42
+RECALL_K = 10
+RECALL_CHUNK = 4096
+NEG = "binary"
+
+DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
+class GraphSAGE(torch.nn.Module):
+    """Homogeneous 2-layer GraphSAGE. Isolated nodes yield the root transform only."""
+
+    def __init__(
+        self,
+        in_dim: int = INPUT_DIM,
+        hidden: int = HIDDEN_DIM,
+        out_dim: int = OUT_DIM,
+        n_layers: int = N_LAYERS,
+    ):
+        super().__init__()
+        from torch_geometric.nn import SAGEConv  # heavy import deferred
+
+        self.convs = torch.nn.ModuleList()
+        self.convs.append(SAGEConv(in_dim, hidden))
+        for _ in range(n_layers - 2):
+            self.convs.append(SAGEConv(hidden, hidden))
+        self.convs.append(SAGEConv(hidden, out_dim))
+
+    def forward(self, x, edge_index):
+        for conv in self.convs[:-1]:
+            x = conv(x, edge_index).relu()
+        return self.convs[-1](x, edge_index)
+
+
+def config() -> dict:
+    return {
+        "input_dim": INPUT_DIM,
+        "hidden_dim": HIDDEN_DIM,
+        "out_dim": OUT_DIM,
+        "n_layers": N_LAYERS,
+        "batch_size": BATCH_SIZE,
+        "num_neighbors": NUM_NEIGHBORS,
+        "epochs": EPOCHS,
+        "lr": LR,
+        "seed": SEED,
+        "recall_k": RECALL_K,
+        "features": "bge-m3 text embedding 1024-d fp16 (text.parquet)",
+        "objective": "co-purchase link prediction (BCE, in-batch negatives)",
+    }
+
+
+def load_partition() -> tuple[pl.DataFrame, pl.DataFrame]:
+    """(products, edge_meta): every corpus product -> exactly one model category.
+
+    products: asin + cat (String). edge_meta: asin_a, asin_b, category_id, split.
+    Partition invariant is asserted: one category per product, no corpus product
+    unassigned, no product double-assigned.
+    """
+    enriched = pl.read_parquet(ENRICHED, columns=["asin", "category_id"])
+    tax = pl.read_parquet(TAXONOMY)
+    pmap = {r["category_id"]: r for r in tax.iter_rows(named=True)}
+    depth1 = {}
+    for r in tax.iter_rows(named=True):
+        node = r
+        while node["depth"] > 1:
+            node = pmap[node["parent_id"]]
+        depth1[r["category_id"]] = node["category_id"]
+    fine_cids = enriched["category_id"].unique().to_list()
+    lookup = pl.DataFrame({"category_id": fine_cids, "d1": [depth1[c] for c in fine_cids]})
+
+    edge_meta = pl.read_parquet(EDGES)
+    endpoints = pl.concat(
+        [
+            edge_meta.select(pl.col("asin_a").alias("asin"), pl.col("category_id").alias("cat")),
+            edge_meta.select(pl.col("asin_b").alias("asin"), pl.col("category_id").alias("cat")),
+        ]
+    ).unique()
+    dup = endpoints.group_by("asin").len().filter(pl.col("len") > 1)
+    if dup.height:
+        raise RuntimeError(f"{dup.height} products in 2+ edge categories — partition invalid")
+
+    # edge-less products -> taxonomy depth-1 of their fine category_id
+    edge_less = (
+        enriched.join(endpoints.select("asin"), on="asin", how="anti")
+        .join(lookup, on="category_id")
+        .select("asin", pl.col("d1").alias("cat"))
+    )
+    products = pl.concat([endpoints, edge_less]).unique()
+
+    gap = enriched.join(products.select("asin"), on="asin", how="anti")
+    dups = products.group_by("asin").len().filter(pl.col("len") > 1)
+    if gap.height or dups.height:
+        raise RuntimeError(f"partition invalid: {gap.height} unassigned, {dups.height} double-assigned")
+    n_cats = products["cat"].n_unique()
+    if n_cats != 19:
+        raise RuntimeError(f"expected 19 model categories, got {n_cats}")
+    return products, edge_meta
+
+
+def build_graph(
+    cat: str, products: pl.DataFrame, edge_meta: pl.DataFrame, text_df: pl.DataFrame, device: torch.device
+) -> tuple[list[str], torch.Tensor, torch.Tensor, torch.Tensor]:
+    """(asins, x, train_edge_index, test_edge_index) for one category.
+
+    Nodes = the category's partition slice (connected + edge-less), sorted by
+    asin for determinism. x is fp16 text features (cast to fp32 by the caller).
+    """
+    node_df = products.filter(pl.col("cat") == cat).sort("asin").join(text_df, on="asin")
+    asins = node_df["asin"].to_list()
+    feats = np.stack([np.frombuffer(b, dtype=np.float16) for b in node_df["embedding"].to_list()])
+    x = torch.from_numpy(np.ascontiguousarray(feats)).to(device)
+
+    idx = {a: i for i, a in enumerate(asins)}
+    sub = edge_meta.filter(pl.col("category_id") == cat)
+
+    def edge_tensor(df: pl.DataFrame) -> torch.Tensor:
+        a = [idx[r] for r in df["asin_a"].to_list()]
+        b = [idx[r] for r in df["asin_b"].to_list()]
+        return torch.tensor([a, b], dtype=torch.long, device=device)
+
+    train = edge_tensor(sub.filter(pl.col("split") == "train"))
+    test = edge_tensor(sub.filter(pl.col("split") == "test"))
+    return asins, x, train, test
+
+
+def recall_at_k(emb: torch.Tensor, test: torch.Tensor, k: int = RECALL_K) -> float | None:
+    """Full-ranking recall@k: for each test edge (a,b), is b in the top-k most
+    similar to a (excluding a itself)? Embeddings come from the TRAIN graph."""
+    if test.shape[1] == 0:
+        return None
+    q_idx = test[0]
+    t_idx = test[1]
+    emb_h = emb.half()  # (N, 64) fp16 for the similarity matmul
+    hits = 0
+    with torch.no_grad():
+        for start in range(0, q_idx.numel(), RECALL_CHUNK):
+            q = emb_h[q_idx[start : start + RECALL_CHUNK]]  # (C, 64)
+            sim = q @ emb_h.T  # (C, N)
+            sim = sim.scatter_(
+                1, q_idx[start : start + RECALL_CHUNK, None], torch.full_like(sim, -1e4, dtype=torch.float16)
+            )
+            topk = sim.topk(k, dim=1).indices
+            hits += (topk == t_idx[start : start + RECALL_CHUNK, None]).any(1).sum().item()
+    return hits / q_idx.numel()
+
+
+def train_category(cat: str, products: pl.DataFrame, edge_meta: pl.DataFrame, text_df: pl.DataFrame) -> dict:
+    from torch_geometric.data import Data
+    from torch_geometric.loader import LinkNeighborLoader
+
+    torch.manual_seed(SEED)
+    asins, x, train, test = build_graph(cat, products, edge_meta, text_df, DEVICE)
+    data = Data(x=x.float(), edge_index=train)
+
+    model = GraphSAGE().to(DEVICE)
+    opt = torch.optim.Adam(model.parameters(), lr=LR)
+    loader = LinkNeighborLoader(
+        data, num_neighbors=NUM_NEIGHBORS, batch_size=BATCH_SIZE, neg_sampling=NEG,
+        shuffle=True, num_workers=0,
+    )
+
+    torch.cuda.reset_peak_memory_stats()
+    t0 = time.time()
+    per_epoch: list[float] = []
+    model.train()
+    for epoch in range(EPOCHS):
+        total, steps = 0.0, 0
+        for batch in loader:
+            opt.zero_grad()
+            out = model(batch.x, batch.edge_index)
+            src = out[batch.edge_label_index[0]]
+            dst = out[batch.edge_label_index[1]]
+            logits = (src * dst).sum(-1)
+            loss = F.binary_cross_entropy_with_logits(logits, batch.edge_label.to(logits.device))
+            loss.backward()
+            opt.step()
+            total += loss.item()
+            steps += 1
+        per_epoch.append(total / max(steps, 1))
+
+    model.eval()
+    recall = None
+    with torch.no_grad():
+        emb = F.normalize(model(data.x, data.edge_index), dim=-1)
+        if test.shape[1]:
+            recall = recall_at_k(emb, test)
+
+    train_minutes = (time.time() - t0) / 60.0
+    peak_vram_gb = torch.cuda.max_memory_allocated() / 1e9 if DEVICE.type == "cuda" else 0.0
+
+    print(
+        f"  {cat:6s} nodes={len(asins):>7,} train_edges={train.shape[1]:>10,} "
+        f"test_edges={test.shape[1]:>10,} loss={per_epoch[-1]:.4f} "
+        f"recall@10={recall if recall is None else f'{recall:.4f}'} "
+        f"vram={peak_vram_gb:.2f}GB ({train_minutes:.1f}m)",
+        flush=True,
+    )
+
+    state_dict = model.state_dict()
+    n_train, n_test = int(train.shape[1]), int(test.shape[1])
+    # free GPU before the next category
+    del model, data, loader, x, train, test
+    torch.cuda.empty_cache()
+    return {
+        "nodes": len(asins),
+        "train_edges": n_train,
+        "test_edges": n_test,
+        "final_loss": per_epoch[-1],
+        "per_epoch_loss": per_epoch,
+        "val_recall_at_10": recall,
+        "train_minutes": round(train_minutes, 3),
+        "peak_vram_gb": round(peak_vram_gb, 3),
+    }, state_dict
+
+
+def train(cats: list[str] | None) -> int:
+    products, edge_meta = load_partition()
+    text_df = pl.read_parquet(TEXT)
+    all_cats = sorted(products["cat"].unique().to_list())
+    cats = cats or all_cats
+    print(f"training {len(cats)}/{len(all_cats)} per-category models on {DEVICE}", flush=True)
+
+    per_cat: dict[str, dict] = {}
+    state_dicts: dict[str, dict] = {}
+    for cat in cats:
+        per_cat[cat], state_dicts[cat] = train_category(cat, products, edge_meta, text_df)
+
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    torch.save(
+        {"categories": cats, "config": config(), "state_dicts": state_dicts},
+        MODEL_PATH,
+    )
+    n = sum(m["nodes"] for m in per_cat.values())
+    slices = {c: {"nodes": m["nodes"], "train_edges": m["train_edges"], "test_edges": m["test_edges"]} for c, m in per_cat.items()}
+    total_min = sum(m["train_minutes"] for m in per_cat.values())
+    (MODEL_DIR / "metrics.json").write_text(
+        json.dumps({"config": config(), "per_category": per_cat, "total_minutes": round(total_min, 2)}, indent=2)
+    )
+    (DATA / "graph").mkdir(exist_ok=True)
+    TRAIN_SCHEMA.write_text(
+        json.dumps(
+            {
+                "file": "train-gnn.schema.json",
+                "model": "amazan/gnn-product-encoder",
+                "config": config(),
+                "categories": len(cats),
+                "slices": slices,
+                "products_covered": n,
+                "total_train_minutes": round(total_min, 2),
+            },
+            indent=2,
+        )
+    )
+
+    recalls = [m["val_recall_at_10"] for m in per_cat.values() if m["val_recall_at_10"] is not None]
+    rc_str = f"mean recall@10 over {len(recalls)} categories: {sum(recalls)/len(recalls):.4f}" if recalls else "no test edges anywhere"
+    print(f"\nmodel.pt: {MODEL_PATH} ({len(cats)} categories, {n:,} products covered)")
+    print(f"SUMMARY: trained {len(cats)} per-category GraphSAGE models, {rc_str}, total {total_min:.1f}m")
+    return 0
+
+
+def embed(cats: list[str] | None) -> int:
+    from torch_geometric.data import Data
+
+    products, edge_meta = load_partition()
+    text_df = pl.read_parquet(TEXT)
+    all_cats = sorted(products["cat"].unique().to_list())
+    cats = cats or all_cats
+    checkpoint = torch.load(MODEL_PATH, map_location=DEVICE)
+    cfg = checkpoint["config"]
+    print(f"embedding {len(cats)}/{len(all_cats)} categories -> {GRAPH_OUT} on {DEVICE}", flush=True)
+
+    frames: list[pl.DataFrame] = []
+    t0 = time.time()
+    for cat in cats:
+        asins, x, _train, _test = build_graph(cat, products, edge_meta, text_df, DEVICE)
+        # full graph: train + test edges (no held-out set in production)
+        sub = edge_meta.filter(pl.col("category_id") == cat)
+        idx = {a: i for i, a in enumerate(asins)}
+        full = [idx[r] for r in sub["asin_a"].to_list()], [idx[r] for r in sub["asin_b"].to_list()]
+        edge_index = torch.tensor(full, dtype=torch.long, device=DEVICE)
+        data = Data(x=x.float(), edge_index=edge_index)
+
+        model = GraphSAGE(cfg["input_dim"], cfg["hidden_dim"], cfg["out_dim"], cfg["n_layers"]).to(DEVICE)
+        model.load_state_dict(checkpoint["state_dicts"][cat])
+        model.eval()
+        with torch.no_grad():
+            emb = F.normalize(model(data.x, data.edge_index), dim=-1).half()  # (N, 64) fp16
+        rows = [(a, emb[i].cpu().numpy().tobytes()) for i, a in enumerate(asins)]
+        frames.append(pl.DataFrame({"asin": [r[0] for r in rows], "embedding": [r[1] for r in rows]}))
+        print(f"  {cat:6s} {len(asins):>7,} nodes embedded ({time.time()-t0:.1f}s)", flush=True)
+        del model, data, x, _train, _test, emb
+        torch.cuda.empty_cache()
+
+    result = pl.concat(frames).sort("asin")
+    (DATA / "embeddings").mkdir(exist_ok=True)
+    result.write_parquet(GRAPH_OUT)
+    GRAPH_SCHEMA.write_text(
+        json.dumps(
+            {
+                "file": "graph.parquet",
+                "model": "amazan/gnn-product-encoder",
+                "dims": OUT_DIM,
+                "dtype": "fp16",
+                "normalized": True,
+                "input": "text embedding (BGE-M3 1024-d) + co-purchase GraphSAGE",
+                "rows": result.height,
+                "categories": len(cats),
+            },
+            indent=2,
+        )
+    )
+    print(f"graph.parquet written: {GRAPH_OUT} ({result.height:,} rows x {OUT_DIM}-d fp16)")
+    print(f"SUMMARY: {result.height:,} products embedded, graph {OUT_DIM}-d fp16, normalized, {time.time()-t0:.1f}s")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="GNN training / embedding (Story 2.5)")
+    parser.add_argument("--embed", action="store_true", help="run full-corpus inference instead of training")
+    parser.add_argument("--cats", default=None, help="comma-separated category ids (default: all 19)")
+    args = parser.parse_args()
+    cats = args.cats.split(",") if args.cats else None
+
+    if args.embed:
+        return embed(cats)
+    return train(cats)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

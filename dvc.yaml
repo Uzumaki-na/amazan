@@ -58,3 +58,34 @@ stages:
     outs:
       - Data(amazan)/graph/bought-together-edges.parquet
       - Data(amazan)/graph/bought-together.schema.json
+
+  # Story 2.5: per-category GraphSAGE (homogeneous — only product<->product
+  # edges exist) on each category's 80% train split; text embeddings as node
+  # features. ML stage: .venv-ml (Python 3.12 + CUDA torch + torch-geometric).
+  train_gnn:
+    cmd: .venv-ml\Scripts\python.exe -u offline/stages/train_gnn.py
+    deps:
+      - offline/stages/train_gnn.py
+      - Data(amazan)/graph/bought-together-edges.parquet
+      - Data(amazan)/features/enriched.parquet
+      - Data(amazan)/embeddings/text.parquet
+      - Data(amazan)/taxonomy/category_labels.parquet
+    outs:
+      - Data(amazan)/models/gnn-product-encoder/model.pt
+      - Data(amazan)/models/gnn-product-encoder/metrics.json
+      - Data(amazan)/graph/train-gnn.schema.json
+
+  # Story 2.5: full-corpus inference -> graph.parquet (asin + 64-d fp16
+  # embedding) for all ~1.36M products, one depth-1 category model each.
+  embed_graph:
+    cmd: .venv-ml\Scripts\python.exe -u offline/stages/train_gnn.py --embed
+    deps:
+      - offline/stages/train_gnn.py
+      - Data(amazan)/models/gnn-product-encoder/model.pt
+      - Data(amazan)/graph/bought-together-edges.parquet
+      - Data(amazan)/features/enriched.parquet
+      - Data(amazan)/embeddings/text.parquet
+      - Data(amazan)/taxonomy/category_labels.parquet
+    outs:
+      - Data(amazan)/embeddings/graph.parquet
+      - Data(amazan)/embeddings/graph.schema.json
