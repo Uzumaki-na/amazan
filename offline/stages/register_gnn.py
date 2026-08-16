@@ -184,8 +184,50 @@ def main() -> int:
             if _log_category_run(exp.experiment_id, cat, cfg, metrics["per_category"][cat]):
                 logged += 1
 
+        # aggregate metrics across all 19 categories — the single source of
+        # truth for "how good is this encoder", surfaced in the registry UI.
+        per_cat = list(metrics["per_category"].values())
+        mean_recall = sum(c["val_recall_at_10"] or 0.0 for c in per_cat) / len(per_cat)
+        mean_loss = sum(c["final_loss"] for c in per_cat) / len(per_cat)
+        total_nodes = sum(c["nodes"] for c in per_cat)
+        peak_vram = max(c["peak_vram_gb"] for c in per_cat)
+        description_lines = [
+            f"Homogeneous GraphSAGE product encoder ({len(categories)} categories).",
+            f"Node features: {cfg['features']} ({cfg['input_dim']}-d BGE-M3 text).",
+            f"Objective: {cfg['objective']} | output: {cfg['out_dim']}-d fp16.",
+            f"Trained {cfg['epochs']} epochs/lr={cfg['lr']}/seed={cfg['seed']} | "
+            f"neighbors={cfg['num_neighbors']} | layers={cfg['n_layers']} "
+            f"hidden={cfg['hidden_dim']}.",
+            f"Mean recall@{cfg['recall_k']}={mean_recall:.4f} (unweighted over "
+            f"{len(per_cat)} cats) | mean loss={mean_loss:.4f}.",
+            f"{total_nodes:,} products covered in {metrics['total_minutes']} min "
+            f"total / peak VRAM {peak_vram}GB.",
+            "Per-category recall@10: " + ", ".join(
+                f"{c}={round(m['val_recall_at_10'] or 0.0, 4)}"
+                for c, m in zip(categories, per_cat)
+            ),
+        ]
+        run_desc = "\n".join(description_lines)
+
         with mlflow.start_run(experiment_id=exp.experiment_id, run_name="gnn-register") as run:
             mlflow.set_tag("stage", "register")
+            mlflow.set_tag("model_type", "GraphSAGE")
+            mlflow.set_tag("num_categories", str(len(categories)))
+            mlflow.set_tag("node_features", cfg["features"])
+            # config params (these *do* show up in the run panel)
+            mlflow.log_param("input_dim", cfg["input_dim"])
+            mlflow.log_param("out_dim", cfg["out_dim"])
+            mlflow.log_param("hidden_dim", cfg["hidden_dim"])
+            mlflow.log_param("n_layers", cfg["n_layers"])
+            mlflow.log_param("epochs", cfg["epochs"])
+            mlflow.log_param("lr", cfg["lr"])
+            mlflow.log_param("num_neighbors", json.dumps(cfg["num_neighbors"]))
+            # aggregate metrics — what the registry-version table surfaces
+            mlflow.log_metric("mean_recall_at_10", mean_recall)
+            mlflow.log_metric("mean_loss", mean_loss)
+            mlflow.log_metric("total_products", total_nodes)
+            mlflow.log_metric("total_minutes", metrics["total_minutes"])
+            mlflow.log_metric("peak_vram_gb", peak_vram)
             # [Bug #7] use name= (artifact_path is deprecated in MLflow 3.x).
             # MLflow requires a PythonModel INSTANCE (passing the class triggers
             # the "callable object" path which demands a 1-arg __init__). The
@@ -200,7 +242,21 @@ def main() -> int:
 
         # [Bug #3] registration + aliasing are S3/server calls — keep inside try.
         mv = mlflow.register_model(model_uri=model_uri, name=REGISTRY_NAME)
-        MlflowClient().set_registered_model_alias(REGISTRY_NAME, "production", mv.version)
+        client = MlflowClient()
+        # enrich the registered-model + version so the registry UI carries real
+        # info (AD-11 contract); metrics live on the backing run (above).
+        client.update_registered_model(REGISTRY_NAME, description=run_desc)
+        client.update_model_version(
+            REGISTRY_NAME,
+            mv.version,
+            description=f"v{mv.version} — GraphSAGE product encoder, "
+            f"mean recall@10={mean_recall:.4f}, 19 cats, "
+            f"{total_nodes:,} products (production alias).",
+        )
+        client.set_registered_model_tag(REGISTRY_NAME, "model_type", "GraphSAGE")
+        client.set_registered_model_tag(REGISTRY_NAME, "encoder", cfg["features"])
+        client.set_model_version_tag(REGISTRY_NAME, mv.version, "production", "true")
+        client.set_registered_model_alias(REGISTRY_NAME, "production", mv.version)
     except Exception as e:  # server unreachable / auth / S3 creds / etc.
         print(f"{type(e).__name__}: {e}\n{RUNBOOK}")
         return 3
