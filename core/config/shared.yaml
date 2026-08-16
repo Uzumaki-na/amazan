@@ -24,7 +24,7 @@ qdrant:
     graph:
       dims: 64
       dtype: fp16
-      source: amazan/gnn-product-encoder
+      source: amazan-gnn-product-encoder
   hnsw:
     m: 16
     ef_construction: 200
@@ -42,15 +42,15 @@ models:
   text_encoder: BAAI/bge-m3
   image_encoder: ViT-B-16
   reranker: BAAI/bge-reranker-v2-m3
-  gnn: amazan/gnn-product-encoder
+  gnn: amazan-gnn-product-encoder
 
 mlflow:
   experiment_name: amazan-pipeline
   registry:
-    clip: amazan/clip-vit-b16
-    bge_m3: amazan/bge-m3
-    reranker: amazan/bge-reranker-v2-m3
-    gnn: amazan/gnn-product-encoder
+    clip: amazan-clip-vit-b16
+    bge_m3: amazan-bge-m3
+    reranker: amazan-bge-reranker-v2-m3
+    gnn: amazan-gnn-product-encoder
 
 search:
   default_axis: textual
