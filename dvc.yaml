@@ -89,3 +89,19 @@ stages:
     outs:
       - Data(amazan)/embeddings/graph.parquet
       - Data(amazan)/embeddings/graph.schema.json
+
+  # Story 2.6: build Qdrant collection amazan-products from the three embedding
+  # parquets + payload (enriched + taxonomy). Runbook step (AD-14) — needs
+  # `kubectl -n amazan-infra port-forward svc/qdrant 6333:6333`. The real
+  # collection lives in Qdrant; index-build.stats.json is the DVC marker out.
+  build_index:
+    cmd: .venv-ml\Scripts\python.exe -u offline/stages/build_index.py
+    deps:
+      - offline/stages/build_index.py
+      - Data(amazan)/embeddings/text.parquet
+      - Data(amazan)/embeddings/image.parquet
+      - Data(amazan)/embeddings/graph.parquet
+      - Data(amazan)/features/enriched.parquet
+      - Data(amazan)/taxonomy/category_labels.parquet
+    outs:
+      - Data(amazan)/embeddings/index-build.stats.json

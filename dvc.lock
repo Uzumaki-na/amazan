@@ -189,3 +189,35 @@ stages:
       hash: md5
       md5: 815d43c6db8dfa30b2c3068cdd07420b
       size: 242
+  build_index:
+    cmd: .venv-ml\Scripts\python.exe -u offline/stages/build_index.py
+    deps:
+    - path: Data(amazan)/embeddings/graph.parquet
+      hash: md5
+      md5: b79cb58197818044caf9a49ebf2ec36b
+      size: 162431194
+    - path: Data(amazan)/embeddings/image.parquet
+      hash: md5
+      md5: 140f928749eba69710e7052f6473f22c
+      size: 1281558932
+    - path: Data(amazan)/embeddings/text.parquet
+      hash: md5
+      md5: a289584645c0b32ce51aa0f2e180d2bf
+      size: 2563739789
+    - path: Data(amazan)/features/enriched.parquet
+      hash: md5
+      md5: dad0775f14561590fc2267c892c06406
+      size: 94737502
+    - path: Data(amazan)/taxonomy/category_labels.parquet
+      hash: md5
+      md5: 18305172b8e9c25c957cfed92664966e
+      size: 17862
+    - path: offline/stages/build_index.py
+      hash: md5
+      md5: f03fab53a5d322aff36287815c26d002
+      size: 14580
+    outs:
+    - path: Data(amazan)/embeddings/index-build.stats.json
+      hash: md5
+      md5: bf8418435f1864825358353678dd6817
+      size: 607

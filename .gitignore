@@ -45,3 +45,7 @@ _bmad-output/
 .claude/skills/
 .claude/plugins/
 .claude/worktrees/
+
+# Stray script outputs (never commit local build logs / default-URI sqlite)
+build_index.log
+mlflow.db

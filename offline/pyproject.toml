@@ -29,6 +29,7 @@ ml = [
     "onnxruntime-gpu>=1.28.0",
     "faiss-cpu>=1.14.3",
     "safetensors>=0.8.0",
+    "qdrant-client>=1.19",
 ]
 infra = [
     "minio>=7.2.20",
