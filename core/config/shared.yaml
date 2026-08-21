@@ -29,6 +29,16 @@ qdrant:
     m: 16
     ef_construction: 200
     ef_search: 256
+  optimizer:
+    # disable HNSW build during bulk upload (append-only = ~10x faster);
+    # re-enabled post-upload to trigger a one-shot background index build.
+    # memmap_threshold (KB): page segments above this size to disk instead of RAM,
+    # so the post-upload HNSW build never OOMs the Qdrant pod (verified on the
+    # 1.36M x 1600-d amazan-products index — without it the pod SIGTERMs at 4Gi).
+    memmap_threshold: 10000
+    indexing_threshold: 0       # during upload (append-only)
+    final_indexing_threshold: 10000  # post-upload (triggers HNSW build)
+    max_optimization_threads: 2
   payload_fields:
     - category_id
     - category_name

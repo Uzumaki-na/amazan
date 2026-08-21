@@ -105,3 +105,17 @@ stages:
       - Data(amazan)/taxonomy/category_labels.parquet
     outs:
       - Data(amazan)/embeddings/index-build.stats.json
+
+  # Story 2.7: evaluation pipeline with ranx over held-out co-purchase test split
+  evaluate:
+    cmd: .venv-ml\Scripts\python.exe -u offline/stages/evaluate.py
+    deps:
+      - offline/stages/evaluate.py
+      - Data(amazan)/graph/bought-together-edges.parquet
+      - Data(amazan)/features/enriched.parquet
+      - Data(amazan)/embeddings/text.parquet
+      - Data(amazan)/embeddings/graph.parquet
+    outs:
+      - Data(amazan)/eval/uplift_table.parquet
+      - Data(amazan)/eval/uplift_table.json
+      - Data(amazan)/eval/eval_report.md

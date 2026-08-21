@@ -122,6 +122,7 @@ def _retry(fn, what: str, attempts: int = 5, settle: float = 3.0) -> None:
 
 def _create_collection(client: QdrantClient, cfg: dict) -> None:
     h = cfg["qdrant"]["hnsw"]
+    opt = cfg["qdrant"]["optimizer"]
     if client.collection_exists(COLLECTION):
         print(f"  dropping existing collection '{COLLECTION}' (idempotent recreate)")
         _retry(lambda: client.delete_collection(COLLECTION), "delete_collection")
@@ -141,9 +142,13 @@ def _create_collection(client: QdrantClient, cfg: dict) -> None:
             COLLECTION,
             vectors_config=vectors,
             hnsw_config=HnswConfigDiff(m=h["m"], ef_construct=h["ef_construction"]),
-            # disable HNSW build during bulk upload (append-only = ~10x faster);
-            # re-enabled post-upload to trigger a one-shot index build.
-            optimizers_config=OptimizersConfigDiff(indexing_threshold=0),
+            # optimizer config (config-driven): memmap pages segments to disk so
+            # the post-upload HNSW build never OOMs the pod on a constrained node.
+            optimizers_config=OptimizersConfigDiff(
+                indexing_threshold=opt["indexing_threshold"],          # 0 = append-only during upload
+                memmap_threshold=opt["memmap_threshold"],                # 10000 KB = page big segments to disk
+                max_optimization_threads=opt["max_optimization_threads"],
+            ),
         ),
         "create_collection",
     )
@@ -287,9 +292,14 @@ def main() -> int:
         # re-enable HNSW indexing (was disabled during bulk upload). This
         # triggers a one-shot background index build over the inserted vectors.
         print("  re-enabling HNSW index build (post-upload)...")
+        opt = cfg["qdrant"]["optimizer"]
         client.update_collection(
             collection_name=COLLECTION,
-            optimizers_config=OptimizersConfigDiff(indexing_threshold=10000),
+            optimizers_config=OptimizersConfigDiff(
+                indexing_threshold=opt["final_indexing_threshold"],       # triggers HNSW build
+                memmap_threshold=opt["memmap_threshold"],                 # keep paging to disk
+                max_optimization_threads=opt["max_optimization_threads"],  # cap CPU
+            ),
         )
         wall = time.time() - t0
     except Exception as e:
@@ -314,6 +324,7 @@ def main() -> int:
         "throughput_pts_sec": round(final_count / wall, 1),
         "estimated_index_size_gb": round(est_size_gb, 2),
         "hnsw": cfg["qdrant"]["hnsw"],
+        "optimizer": cfg["qdrant"]["optimizer"],
         "payload_fields": cfg["qdrant"]["payload_fields"] + ["asin", "category_name"],
     }
     STATS_OUT.parent.mkdir(parents=True, exist_ok=True)

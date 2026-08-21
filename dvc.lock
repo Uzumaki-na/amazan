@@ -214,10 +214,46 @@ stages:
       size: 17862
     - path: offline/stages/build_index.py
       hash: md5
-      md5: f03fab53a5d322aff36287815c26d002
-      size: 14580
+      md5: 3d754240f05885c69d599cf863bd5ee3
+      size: 15277
     outs:
     - path: Data(amazan)/embeddings/index-build.stats.json
       hash: md5
-      md5: bf8418435f1864825358353678dd6817
-      size: 607
+      md5: eda69ad6831bff24bc4590f13a8b05cb
+      size: 768
+  evaluate:
+    cmd: .venv-ml\Scripts\python.exe -u offline/stages/evaluate.py
+    deps:
+    - path: Data(amazan)/embeddings/graph.parquet
+      hash: md5
+      md5: b79cb58197818044caf9a49ebf2ec36b
+      size: 162431194
+    - path: Data(amazan)/embeddings/text.parquet
+      hash: md5
+      md5: a289584645c0b32ce51aa0f2e180d2bf
+      size: 2563739789
+    - path: Data(amazan)/features/enriched.parquet
+      hash: md5
+      md5: dad0775f14561590fc2267c892c06406
+      size: 94737502
+    - path: Data(amazan)/graph/bought-together-edges.parquet
+      hash: md5
+      md5: 6d4bca92a5704a289403d8808780c22d
+      size: 19785374
+    - path: offline/stages/evaluate.py
+      hash: md5
+      md5: 10b8a39761c6abd5c8b7ad6e4928713e
+      size: 21318
+    outs:
+    - path: Data(amazan)/eval/eval_report.md
+      hash: md5
+      md5: 0d9d90c1db4202e100b3c55f10da2843
+      size: 1665
+    - path: Data(amazan)/eval/uplift_table.json
+      hash: md5
+      md5: 6fd9070fdb07d77ef868c6550d243bef
+      size: 1081
+    - path: Data(amazan)/eval/uplift_table.parquet
+      hash: md5
+      md5: 17471f98f4dc1547f537d0958549f135
+      size: 3412
