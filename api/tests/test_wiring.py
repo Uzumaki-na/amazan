@@ -7,6 +7,7 @@ selection, so a tier swap is observable without touching code.
 
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
 from api.main import create_app
@@ -42,14 +43,17 @@ def test_cpu_tier_health_reports_embedded_mode_adapters() -> None:
         assert body["adapters"]["reranker"]["top_k"] == 20
 
 
-def test_port_methods_are_wired_not_implemented_yet() -> None:
-    """Stories 3.2-3.5 fill these in; until then they fail loudly, not silently."""
-    import pytest
+def test_port_contract_after_story_3_2() -> None:
+    """ANN search is implemented (3.2) — clear error with no collection;
+    encoding/reranking still stub loudly (3.3-3.5) until implemented."""
+    import asyncio
 
     app = create_app(SharedConfig(deployment_tier="hf-spaces-cpu"))
     with TestClient(app) as client:
         container = client.app.state.container
-        with pytest.raises(NotImplementedError, match="Story 3.2"):
-            import asyncio
-
+        with pytest.raises(RuntimeError, match="build it first"):
             asyncio.run(container.ann.search([0.0] * 1024))
+        with pytest.raises(NotImplementedError, match="Story 3.3"):
+            asyncio.run(container.encoder.encode_text("stainless kettle"))
+        with pytest.raises(NotImplementedError, match="Story 3.5"):
+            asyncio.run(container.reranker.rerank("stainless kettle", []))
