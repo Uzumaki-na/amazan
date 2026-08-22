@@ -487,7 +487,10 @@ def main() -> int:
         "co-purchased partner among 1.36M candidates with no click feedback is a hard "
         "task. The stage-over-stage deltas are the signal (small, honest; no SOTA claims)."
     )
-    (EVAL_DIR / "eval_report.md").write_text("\n".join(report_lines))
+    (EVAL_DIR / "eval_report.md").write_text(
+        "\n".join(report_lines),
+        encoding="utf-8",
+    )
 
     print("\n" + "=" * 60)
     print("EVALUATION RESULTS SUMMARY")
