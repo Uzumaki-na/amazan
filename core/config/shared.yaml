@@ -50,15 +50,15 @@ qdrant:
 
 models:
   text_encoder: BAAI/bge-m3
-  image_encoder: ViT-B-16
+  image_encoder: ViT-B-16          # open_clip architecture
+  image_pretrained: dfn2b          # open_clip checkpoint (QuickGELU variant)
   reranker: BAAI/bge-reranker-v2-m3
   gnn: amazan-gnn-product-encoder
 
 api:
   # Warm-load encoder models at app startup so the first query pays no
-  # cold-start (Story 3.3 AC). "text" = BGE-M3; add "image" once 3.4 lands;
-  # "none" for tests / cold-start-tolerant deployments.
-  warmup: text
+  # cold-start (Stories 3.3/3.4 AC). "none" for tests / cold-tolerant runs.
+  warmup: all
 
 mlflow:
   experiment_name: amazan-pipeline

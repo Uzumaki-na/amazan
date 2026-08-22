@@ -62,9 +62,11 @@ class SharedConfig(BaseSettings):
 
     # ── Models (from YAML models:) ──────────────────────────────
     text_encoder: str = "BAAI/bge-m3"
+    image_encoder: str = "ViT-B-16"
+    image_pretrained: str = "dfn2b"
 
     # ── API startup (from YAML api:) ────────────────────────────
-    api_warmup: Literal["none", "text", "image", "all"] = "text"
+    api_warmup: Literal["none", "text", "image", "all"] = "all"
 
     # ── Qdrant static config (from YAML, rarely overridden) ────
     qdrant_collection: str = "amazan-products"
@@ -101,7 +103,9 @@ class SharedConfig(BaseSettings):
         return cls(
             deployment_tier=env_tier or yaml_tier,
             text_encoder=raw.get("models", {}).get("text_encoder", "BAAI/bge-m3"),
-            api_warmup=raw.get("api", {}).get("warmup", "text"),
+            image_encoder=raw.get("models", {}).get("image_encoder", "ViT-B-16"),
+            image_pretrained=raw.get("models", {}).get("image_pretrained", "dfn2b"),
+            api_warmup=raw.get("api", {}).get("warmup", "all"),
             qdrant_collection=q.get("collection", "amazan-products"),
             text_dense_dims=q.get("vectors", {}).get("text_dense", {}).get("dims", 1024),
             image_dims=q.get("vectors", {}).get("image", {}).get("dims", 512),

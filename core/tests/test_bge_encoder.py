@@ -107,7 +107,3 @@ def test_cpu_encode_shape_and_norm(cpu_encoder) -> None:
     assert norm == pytest.approx(1.0, abs=1e-3)
 
 
-def test_warmup_image_stub_raises_loudly(gpu_encoder) -> None:
-    """Image modality stays a loud stub until Story 3.4."""
-    with pytest.raises(NotImplementedError, match="Story 3.4"):
-        asyncio.run(gpu_encoder.warmup("image"))

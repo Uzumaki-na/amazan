@@ -1,18 +1,25 @@
 """Multimodal EncoderPort — BGE-M3 (text) + CLIP ViT-B/16 (image) (AD-3).
 
 One port covers both modalities. The tier fixes device and dtype:
-  k3s-gpu       BGE-M3 fp16 on cuda   (latency target ~30-80ms/query, 3.3 AC)
-  hf-spaces-cpu BGE-M3 fp32 on cpu    (honestly slower, expect ~2-4x GPU)
+  k3s-gpu       fp16 on cuda (text ~33ms measured; image target ~8-15ms, ACs)
+  hf-spaces-cpu fp32 on cpu  (honestly slower; measured numbers in story artifacts)
 
-Text encoding (Story 3.3) uses FlagEmbedding's BGEM3FlagModel — the same
-loading mechanism as the offline embed_text stage, so query vectors and
-corpus vectors come from identical code. Dense output is L2-normalized by
-FlagEmbedding; the adapter verifies the norm and only renormalizes when the
-check fails (mirrors the offline stage's precision note).
+Text (Story 3.3) uses FlagEmbedding's BGEM3FlagModel; image (Story 3.4) uses
+open_clip ViT-B-16 + dfn2b — both the SAME mechanisms as the offline stages
+(2.4 embed_text / embed_images), so query vectors and corpus vectors share
+one code path. For CLIP that means force_quick_gelu=True (dfn2b uses
+QuickGELU; the open_clip default loads wrong activations) and
+encode_image(normalize=True).
 
-Models load lazily on first use, guarded by an asyncio.Lock; warmup() loads
-them eagerly at app startup so the first query pays no cold-start (AC).
-Image encoding lands in Story 3.4.
+Image input handling (3.4 AC): raw JPEG/PNG/WEBP bytes decoded in RAM (never
+written to disk, AD-12); corrupt/truncated bytes and unsupported formats
+raise ValueError with a clear message; oversized inputs are downscaled at
+decode time (JPEG draft) and post-decode (thumbnail) before the 224px CLIP
+transform. Unlike the offline stage (trusted 320px thumbnails), the Pillow
+decompression-bomb guard stays ENABLED — this is untrusted user input.
+
+Models load lazily on first use, guarded by asyncio locks; warmup() loads
+them eagerly at app startup so the first query pays no cold-start.
 """
 
 from __future__ import annotations
@@ -29,6 +36,8 @@ from core.ports.encoder import EncoderPort
 logger = logging.getLogger("amazan.encoder")
 
 TEXT_MAX_LENGTH = 512  # AC: truncate at 512 tokens (model supports 8192; titles/queries are short)
+SUPPORTED_IMAGE_FORMATS = {"JPEG", "PNG", "WEBP"}
+IMAGE_MAX_SIDE = 2048  # downscale beyond this before the 224px CLIP transform
 
 
 class MultimodalEncoder(EncoderPort):
@@ -114,7 +123,25 @@ class MultimodalEncoder(EncoderPort):
         )
 
     def _load_image_model(self):
-        raise NotImplementedError("Story 3.4: CLIP ViT-B/16 image encoder")
+        # Same mechanism as the offline embed_images stage (Story 2.4):
+        # force_quick_gelu matches the dfn2b pretrained config — the open_clip
+        # default would load wrong activations.
+        import open_clip
+
+        arch, pretrained = self._config.image_encoder, self._config.image_pretrained
+        logger.info(
+            "loading open_clip %s/%s (device=%s, fp16=%s)...",
+            arch,
+            pretrained,
+            self._device,
+            self._dtype == "fp16",
+        )
+        model, _, transform = open_clip.create_model_and_transforms(
+            arch, pretrained=pretrained, device=self._device, force_quick_gelu=True
+        )
+        if self._dtype == "fp16":
+            model = model.half()
+        return model.eval(), transform
 
     # ── EncoderPort ──────────────────────────────────────────────────
 
@@ -149,4 +176,65 @@ class MultimodalEncoder(EncoderPort):
         return dense.tolist()
 
     async def encode_image(self, image_bytes: bytes) -> list[float]:
-        raise NotImplementedError("Story 3.4: CLIP image encoding")
+        """Encode raw JPEG/PNG/WEBP bytes into a 512-d L2-normalized vector.
+
+        Raises ValueError with a clear message on empty, corrupt/truncated,
+        or unsupported input; oversized images are downscaled before the
+        CLIP transform instead of being rejected.
+        """
+        if not image_bytes:
+            raise ValueError("image bytes must be non-empty")
+
+        model, transform = await self._ensure_image_model()
+
+        def _encode() -> np.ndarray:
+            import torch
+
+            img = _decode_image(image_bytes)
+            x = transform(img).unsqueeze(0).to(self._device)
+            if self._dtype == "fp16":
+                x = x.half()
+            with torch.no_grad():
+                feats = model.encode_image(x, normalize=True)
+            return feats[0].float().cpu().numpy()
+
+        vec = await asyncio.to_thread(_encode)
+        if vec.shape != (self._config.image_dims,):
+            raise RuntimeError(
+                f"image encoder returned {vec.shape}, expected ({self._config.image_dims},)"
+            )
+        return vec.tolist()
+
+
+def _decode_image(image_bytes: bytes):
+    """Decode untrusted image bytes to a bounded-size RGB PIL image.
+
+    - unsupported format / corrupt or truncated bytes -> ValueError
+    - JPEG draft(): decoder-level downscale, so huge files never fully decode
+    - post-decode thumbnail() for non-JPEG (PNG has no draft)
+    - Pillow's decompression-bomb guard stays on (unlike offline ingest)
+    """
+    import io
+
+    from PIL import Image
+
+    try:
+        img = Image.open(io.BytesIO(image_bytes))
+        fmt = (img.format or "").upper()
+        if fmt not in SUPPORTED_IMAGE_FORMATS:
+            raise ValueError(
+                f"unsupported image format {fmt!r} — supported: {sorted(SUPPORTED_IMAGE_FORMATS)}"
+            )
+        if fmt == "JPEG":
+            img.draft("RGB", (IMAGE_MAX_SIDE, IMAGE_MAX_SIDE))  # decode-time downscale
+        img = img.convert("RGB")  # forces decode; truncation errors surface here
+        if img.width > IMAGE_MAX_SIDE or img.height > IMAGE_MAX_SIDE:
+            img.thumbnail((IMAGE_MAX_SIDE, IMAGE_MAX_SIDE))
+        return img
+    except ValueError:
+        raise
+    except Exception as exc:  # UnidentifiedImageError, OSError truncation, bombs
+        raise ValueError(
+            f"could not decode image ({type(exc).__name__}: {exc}) — corrupt, "
+            "truncated, or too large"
+        ) from exc
