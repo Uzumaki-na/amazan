@@ -214,13 +214,13 @@ stages:
       size: 17862
     - path: offline/stages/build_index.py
       hash: md5
-      md5: 3d754240f05885c69d599cf863bd5ee3
-      size: 15277
+      md5: 0ee1b3b5837c1c8eb9b39574a2f4621b
+      size: 15334
     outs:
     - path: Data(amazan)/embeddings/index-build.stats.json
       hash: md5
-      md5: eda69ad6831bff24bc4590f13a8b05cb
-      size: 768
+      md5: 67230dd1710f0737eaf43792c68f021d
+      size: 796
   evaluate:
     cmd: .venv-ml\Scripts\python.exe -u offline/stages/evaluate.py
     deps:

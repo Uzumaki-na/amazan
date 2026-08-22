@@ -83,10 +83,16 @@ def _shared_yaml() -> dict:
 
 
 def _load_payload() -> pl.DataFrame:
-    """enriched.parquet (7 payload cols) joined to taxonomy for category_name."""
+    """enriched.parquet (9 payload cols) joined to taxonomy for category_name.
+
+    title + imgUrl (Story 3.6): display fields + reranker input for the API —
+    stored in the payload (not indexed — not filterable) so the collection is
+    self-contained and travels with Tier-1 exports (qdrant-export.sh)."""
     enriched = pl.scan_parquet(ENRICHED_PARQUET).select(
         [
             "asin",
+            "title",
+            "imgUrl",
             "category_id",
             "price_normalized",
             "stars",
@@ -263,6 +269,8 @@ def main() -> int:
                         vector=vecs,
                         payload={
                             "asin": pay["asin"][gi],
+                            "title": pay["title"][gi],
+                            "imgUrl": pay["imgUrl"][gi],
                             "category_id": pay["category_id"][gi],
                             "category_name": pay["category_name"][gi],
                             "price_normalized": pay["price_normalized"][gi],
@@ -325,7 +333,8 @@ def main() -> int:
         "estimated_index_size_gb": round(est_size_gb, 2),
         "hnsw": cfg["qdrant"]["hnsw"],
         "optimizer": cfg["qdrant"]["optimizer"],
-        "payload_fields": cfg["qdrant"]["payload_fields"] + ["asin", "category_name"],
+        "payload_fields": cfg["qdrant"]["payload_fields"]
+        + ["asin", "category_name", "title", "imgUrl"],
     }
     STATS_OUT.parent.mkdir(parents=True, exist_ok=True)
     STATS_OUT.write_text(json.dumps(stats, indent=2))
