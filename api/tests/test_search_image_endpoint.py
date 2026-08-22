@@ -1,0 +1,118 @@
+"""Story 3.7 — /api/v1/search image-query tests (base64 + image_url).
+
+Offline (fixture machinery in conftest.py). The image axes are set up so
+image results are deterministic AND distinguishable from text results; P2's
+image vector sits at cosine 0.9 to the glove axis so the no-rerank
+assertion (P1 first, bestseller P2 NOT lifted) is strict.
+
+Run (ML env):
+    .venv-ml/Scripts/python.exe -m pytest api/tests/test_search_image_endpoint.py -v
+"""
+
+from __future__ import annotations
+
+import base64
+
+import pytest
+
+import api.routers.search as search_mod
+
+
+def _b64(payload: bytes) -> str:
+    return base64.b64encode(payload).decode("ascii")
+
+
+def test_image_query_found_in_ann_order(api) -> None:
+    body = api.post("/api/v1/search", json={"image": _b64(b"photo IMG-GLOVE data")}).json()
+    assert body["confidence"] == pytest.approx(1.0)
+    # NO rerank on image queries: P1 (cos 1.0) stays above bestseller P2
+    # (cos 0.9) — the bestseller-first reranker would have flipped them
+    assert body["found"]["asin"] == "P1"
+    assert body["found"]["title"] == "Winter Work Gloves"
+    assert body["similar"][0]["asin"] == "P2"
+    assert body["similar"][0]["ann_score"] is None  # passthrough, no provenance
+    assert body["total"] == 4
+
+
+def test_image_url_query(api, monkeypatch) -> None:
+    async def fake_fetch(url: str) -> bytes:
+        assert url == "https://img.example/whatever.jpg"
+        return b"IMG-CHAIR snapshot"
+
+    monkeypatch.setattr(search_mod, "_fetch_image_bytes", fake_fetch)
+    body = api.post("/api/v1/search", json={"image_url": "https://img.example/whatever.jpg"}).json()
+    assert body["found"]["asin"] == "P4"  # chair image axis
+    assert body["found"]["category"] == "Furniture"
+
+
+def test_text_wins_over_image(api) -> None:
+    body = api.post(
+        "/api/v1/search",
+        json={"query": "gloves", "image": _b64(b"IMG-KETTLE unrelated")},
+    ).json()
+    # text semantics applied (rerank lifts bestseller glove P2)
+    assert body["found"]["asin"] == "P2"
+
+
+def test_filters_apply_to_image_queries(api) -> None:
+    body = api.post(
+        "/api/v1/search",
+        json={"image": _b64(b"IMG-GLOVE"), "price_max": 50.0},
+    ).json()
+    asins = [p["asin"] for p in body["similar"]] + (
+        [body["found"]["asin"]] if body["found"] else []
+    )
+    assert "P2" not in asins  # 90 > 50 filtered pre-search
+    assert "P1" in asins  # found (cos 1.0), survives the price filter
+
+
+def test_image_payload_over_10mb_rejected_413(api) -> None:
+    big = _b64(b"x" * (10 * 1024 * 1024 + 1))
+    resp = api.post("/api/v1/search", json={"image": big})
+    assert resp.status_code == 413
+
+
+def test_invalid_base64_rejected_400(api) -> None:
+    resp = api.post("/api/v1/search", json={"image": "!!! not base64 !!!"})
+    assert resp.status_code == 400
+    assert "base64" in resp.json()["detail"]
+
+
+def test_corrupt_image_bytes_rejected_400(api) -> None:
+    resp = api.post("/api/v1/search", json={"image": _b64(b"BAD! corrupt bytes")})
+    assert resp.status_code == 400
+    assert "could not decode" in resp.json()["detail"]
+
+
+def test_image_url_fetch_failure_400(api, monkeypatch) -> None:
+    from fastapi import HTTPException
+
+    async def bad_fetch(url: str) -> bytes:
+        # what the real wrapper does on network failure (tested directly below)
+        raise HTTPException(status_code=400, detail="could not fetch image_url (refused)")
+
+    monkeypatch.setattr(search_mod, "_fetch_image_bytes", bad_fetch)
+    resp = api.post("/api/v1/search", json={"image_url": "https://nope.invalid/x.png"})
+    assert resp.status_code == 400
+    assert "fetch" in resp.json()["detail"]
+
+
+def test_real_fetch_wrapper_converts_network_errors() -> None:
+    """The actual _fetch_image_bytes: unreachable host -> HTTPException 400."""
+    import asyncio
+
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(search_mod._fetch_image_bytes("http://localhost:9/dead.png"))
+    assert exc_info.value.status_code == 400
+    assert "image_url" in exc_info.value.detail
+
+
+def test_image_url_bad_scheme_400(api) -> None:
+    resp = api.post("/api/v1/search", json={"image_url": "ftp://example.com/x.png"})
+    assert resp.status_code == 400
+
+
+def test_no_input_rejected_422(api) -> None:
+    assert api.post("/api/v1/search", json={}).status_code == 422

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from enum import Enum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class SortKey(str, Enum):
@@ -18,13 +18,25 @@ class SortKey(str, Enum):
 
 
 class SearchRequest(BaseModel):
-    """POST /api/v1/search body (text-query form; Story 3.6).
+    """POST /api/v1/search body (text form 3.6; image form 3.7 — FR-1.2).
+
+    Provide exactly one primary input: `query` (text — preferred when both
+    text and image are given, per UX-DRs), `image` (base64-encoded
+    JPEG/PNG/WEBP bytes), or `image_url` (fetched server-side, 15s timeout).
 
     Filters are applied pre-rerank (at the ANN stage); sort is applied to the
-    final ranked list. All filter fields are optional.
+    final ranked list. All fields are optional except the input triage rule.
     """
 
-    query: str = Field(min_length=1, max_length=2000, examples=["walnut armchair mid-century"])
+    query: str | None = Field(
+        default=None, min_length=1, max_length=2000, examples=["walnut armchair mid-century"]
+    )
+    image: str | None = Field(
+        default=None, description="base64-encoded image bytes (JPEG/PNG/WEBP, max 10MB decoded)"
+    )
+    image_url: str | None = Field(
+        default=None, description="http(s) URL fetched server-side (15s timeout)"
+    )
     category_id: int | list[int] | None = Field(
         default=None, description="Restrict to one category or several (match-any)"
     )
@@ -34,6 +46,12 @@ class SearchRequest(BaseModel):
     isBestSeller: bool | None = None
     sort: SortKey = SortKey.similarity
     top_k: int = Field(default=50, ge=1, le=100, description="Candidate pool size")
+
+    @model_validator(mode="after")
+    def _require_one_input(self) -> "SearchRequest":
+        if not (self.query or self.image or self.image_url):
+            raise ValueError("one of 'query', 'image', or 'image_url' is required")
+        return self
 
 
 class ProductOut(BaseModel):

@@ -67,6 +67,21 @@ async def main() -> None:
                   f"found {body3['found']}, shortlist {len(body3['shortlist'])}")
             assert body3["confidence"] < 0.65
 
+            # [4] image query: use a REAL corpus product's imgUrl (3.7)
+            first = app.state.container.ann.client.scroll(
+                collection_name="amazan-products", limit=1, with_payload=True
+            )[0][0]
+            img_url = first.payload["imgUrl"]
+            t0 = time.perf_counter()
+            resp = await client.post("/api/v1/search", json={"image_url": img_url})
+            img_ms = (time.perf_counter() - t0) * 1000
+            body4 = resp.json()
+            top = body4["found"] or (body4["shortlist"] or body4["similar"])[0]
+            print(f"\n[4] image_url query ({img_url[:60]}...) in {img_ms:.0f}ms — "
+                  f"confidence {body4['confidence']}, top {top['asin']} {top['title'][:40]!r}")
+            assert resp.status_code == 200
+            assert body4["similar"] or body4["shortlist"], "image query returned nothing"
+
     print("\nLIVE SMOKE PASSED")
 
 
