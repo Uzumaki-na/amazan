@@ -36,8 +36,9 @@ async def main() -> None:
                   f"total {body['total']}")
             found = body["found"]
             if found:
+                img = "yes" if found["image_url"] else "NO"
                 print(f"    found: {found['asin']} | {found['title'][:60]!r} | "
-                      f"${found['price']} | {found['category']} | img {'yes' if found['image_url'] else 'NO'}")
+                      f"${found['price']} | {found['category']} | img {img}")
                 assert found["title"], "payload rebuild missing title"
                 assert found["image_url"], "payload rebuild missing imgUrl"
             print(f"    similar[0..2]: {[p['title'][:40] for p in body['similar'][:3]]}")
