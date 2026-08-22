@@ -1,10 +1,14 @@
 """Shared pydantic configuration model — loads static YAML + env secrets."""
 
+import os
 from pathlib import Path
 from typing import Any, Literal
 
 import yaml
+from dotenv import dotenv_values
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_ENV_FILE = Path(__file__).resolve().parent / ".env"
 
 
 def load_shared_yaml() -> dict[str, Any]:
@@ -23,7 +27,7 @@ class SharedConfig(BaseSettings):
     """
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=_ENV_FILE,  # absolute: loads regardless of the server CWD
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
@@ -72,13 +76,24 @@ class SharedConfig(BaseSettings):
 
     @classmethod
     def create(cls) -> "SharedConfig":
-        """Factory: load static YAML defaults, then overlay env vars."""
+        """Factory: load static YAML defaults, then overlay env vars.
+
+        pydantic-settings gives init kwargs top priority, so the YAML tier is
+        passed explicitly — but a DEPLOYMENT_TIER env var (or a line in
+        core/config/.env) must still win to satisfy the tier-switch AC
+        (swap tiers by config alone, no code change). Hence the manual probe.
+        """
         raw = load_shared_yaml()
         q = raw.get("qdrant", {})
         s = raw.get("search", {})
 
+        yaml_tier = raw.get("deployment", {}).get("tier", "k3s-gpu")
+        env_tier = os.environ.get("DEPLOYMENT_TIER") or dotenv_values(_ENV_FILE).get(
+            "DEPLOYMENT_TIER"
+        )
+
         return cls(
-            deployment_tier=raw.get("deployment", {}).get("tier", "k3s-gpu"),
+            deployment_tier=env_tier or yaml_tier,
             qdrant_collection=q.get("collection", "amazan-products"),
             text_dense_dims=q.get("vectors", {}).get("text_dense", {}).get("dims", 1024),
             image_dims=q.get("vectors", {}).get("image", {}).get("dims", 512),
