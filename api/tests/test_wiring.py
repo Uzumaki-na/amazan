@@ -44,9 +44,10 @@ def test_cpu_tier_health_reports_embedded_mode_adapters() -> None:
         assert body["adapters"]["reranker"]["top_k"] == 20
 
 
-def test_port_contract_after_story_3_4() -> None:
-    """ANN search (3.2), text encoding (3.3) and image encoding (3.4) are
-    implemented; only reranking (3.5) still stubs loudly."""
+def test_port_contract_full_stack() -> None:
+    """All three ports are implemented (3.2-3.5). Fast paths verified without
+    loading models: ANN clear-errors without a collection; rerank passes
+    title-less candidates through without loading the cross-encoder."""
     import asyncio
 
     app = create_app(SharedConfig(deployment_tier="hf-spaces-cpu", api_warmup="none"))
@@ -65,5 +66,8 @@ def test_port_contract_after_story_3_4() -> None:
         Image.new("RGB", (4, 4), (255, 0, 0)).save(buf, format="PNG")
         ivec = asyncio.run(container.encoder.encode_image(buf.getvalue()))
         assert len(ivec) == 512
-        with pytest.raises(NotImplementedError, match="Story 3.5"):
-            asyncio.run(container.reranker.rerank("stainless kettle", []))
+        # title-less candidates pass through untouched (no model load)
+        from core.ports.ann import ScoredCandidate
+
+        bare = ScoredCandidate(asin="B000TEST", score=0.7, payload={"asin": "B000TEST"})
+        assert asyncio.run(container.reranker.rerank("kettle", [bare])) == [bare]

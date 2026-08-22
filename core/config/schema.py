@@ -64,6 +64,7 @@ class SharedConfig(BaseSettings):
     text_encoder: str = "BAAI/bge-m3"
     image_encoder: str = "ViT-B-16"
     image_pretrained: str = "dfn2b"
+    reranker: str = "BAAI/bge-reranker-v2-m3"
 
     # ── API startup (from YAML api:) ────────────────────────────
     api_warmup: Literal["none", "text", "image", "all"] = "all"
@@ -105,6 +106,7 @@ class SharedConfig(BaseSettings):
             text_encoder=raw.get("models", {}).get("text_encoder", "BAAI/bge-m3"),
             image_encoder=raw.get("models", {}).get("image_encoder", "ViT-B-16"),
             image_pretrained=raw.get("models", {}).get("image_pretrained", "dfn2b"),
+            reranker=raw.get("models", {}).get("reranker", "BAAI/bge-reranker-v2-m3"),
             api_warmup=raw.get("api", {}).get("warmup", "all"),
             qdrant_collection=q.get("collection", "amazan-products"),
             text_dense_dims=q.get("vectors", {}).get("text_dense", {}).get("dims", 1024),

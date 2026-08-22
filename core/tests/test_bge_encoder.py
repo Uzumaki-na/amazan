@@ -105,5 +105,3 @@ def test_cpu_encode_shape_and_norm(cpu_encoder) -> None:
     assert len(vec) == 1024
     norm = sum(v * v for v in vec) ** 0.5
     assert norm == pytest.approx(1.0, abs=1e-3)
-
-
