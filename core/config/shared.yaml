@@ -54,6 +54,12 @@ models:
   reranker: BAAI/bge-reranker-v2-m3
   gnn: amazan-gnn-product-encoder
 
+api:
+  # Warm-load encoder models at app startup so the first query pays no
+  # cold-start (Story 3.3 AC). "text" = BGE-M3; add "image" once 3.4 lands;
+  # "none" for tests / cold-start-tolerant deployments.
+  warmup: text
+
 mlflow:
   experiment_name: amazan-pipeline
   registry:

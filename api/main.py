@@ -29,6 +29,12 @@ def create_app(config: SharedConfig | None = None) -> FastAPI:
         container: AdapterContainer = build_container(cfg)
         app.state.config = cfg
         app.state.container = container
+        # warm-load encoder models at startup (Story 3.3 AC: no cold-start
+        # on first query); api.warmup in shared.yaml ("text"|"image"|"all"|"none")
+        if cfg.api_warmup != "none":
+            warm = getattr(container.encoder, "warmup", None)
+            if callable(warm):
+                await warm(cfg.api_warmup)
         yield
         close = getattr(container.ann, "close", None)
         if callable(close):
@@ -60,6 +66,7 @@ def create_app(config: SharedConfig | None = None) -> FastAPI:
                     "backend": getattr(encoder, "backend", "unknown"),
                     "device": getattr(encoder, "device", "unknown"),
                     "dtype": getattr(encoder, "dtype", "unknown"),
+                    "warm": getattr(encoder, "warm_modalities", []),
                 },
                 "reranker": {
                     "class": type(reranker).__name__,

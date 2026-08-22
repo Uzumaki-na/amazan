@@ -15,7 +15,7 @@ from core.config import SharedConfig
 
 
 def test_gpu_tier_health_reports_server_mode_adapters() -> None:
-    app = create_app(SharedConfig(deployment_tier="k3s-gpu"))
+    app = create_app(SharedConfig(deployment_tier="k3s-gpu", api_warmup="none"))
     with TestClient(app) as client:
         resp = client.get("/health")
         assert resp.status_code == 200
@@ -29,11 +29,12 @@ def test_gpu_tier_health_reports_server_mode_adapters() -> None:
         }
         assert body["adapters"]["encoder"]["device"] == "cuda"
         assert body["adapters"]["encoder"]["dtype"] == "fp16"
+        assert body["adapters"]["encoder"]["warm"] == []  # warmup=none in tests
         assert body["adapters"]["reranker"]["top_k"] == 50
 
 
 def test_cpu_tier_health_reports_embedded_mode_adapters() -> None:
-    app = create_app(SharedConfig(deployment_tier="hf-spaces-cpu"))
+    app = create_app(SharedConfig(deployment_tier="hf-spaces-cpu", api_warmup="none"))
     with TestClient(app) as client:
         body = client.get("/health").json()
         assert body["tier"] == "hf-spaces-cpu"
@@ -43,17 +44,19 @@ def test_cpu_tier_health_reports_embedded_mode_adapters() -> None:
         assert body["adapters"]["reranker"]["top_k"] == 20
 
 
-def test_port_contract_after_story_3_2() -> None:
-    """ANN search is implemented (3.2) — clear error with no collection;
-    encoding/reranking still stub loudly (3.3-3.5) until implemented."""
+def test_port_contract_after_story_3_3() -> None:
+    """ANN search (3.2) and text encoding (3.3) are implemented; image
+    encoding (3.4) and reranking (3.5) still stub loudly."""
     import asyncio
 
-    app = create_app(SharedConfig(deployment_tier="hf-spaces-cpu"))
+    app = create_app(SharedConfig(deployment_tier="hf-spaces-cpu", api_warmup="none"))
     with TestClient(app) as client:
         container = client.app.state.container
         with pytest.raises(RuntimeError, match="build it first"):
             asyncio.run(container.ann.search([0.0] * 1024))
-        with pytest.raises(NotImplementedError, match="Story 3.3"):
-            asyncio.run(container.encoder.encode_text("stainless kettle"))
+        vec = asyncio.run(container.encoder.encode_text("stainless kettle"))
+        assert len(vec) == 1024
+        with pytest.raises(NotImplementedError, match="Story 3.4"):
+            asyncio.run(container.encoder.encode_image(b"\x89PNG"))
         with pytest.raises(NotImplementedError, match="Story 3.5"):
             asyncio.run(container.reranker.rerank("stainless kettle", []))
