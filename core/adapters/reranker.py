@@ -48,8 +48,8 @@ class BGERerankerAdapter(RerankerPort):
         *,
         device: str,
         dtype: str,
-        batch_size: int = 16,
-        max_length: int = 256,
+        batch_size: int = 32,
+        max_length: int = 128,  # titles are <=~60 tokens; 128 truncates nothing
     ) -> None:
         if (device, dtype) not in {("cuda", "fp16"), ("cpu", "fp32")}:
             raise ValueError(f"unsupported tier contract: device={device}, dtype={dtype}")
