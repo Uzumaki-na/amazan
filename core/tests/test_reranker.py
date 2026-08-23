@@ -105,10 +105,10 @@ def test_gpu_latency_budget(gpu_reranker) -> None:
 
 
 def test_warmup_loads_once(gpu_reranker) -> None:
-    first_id = id(gpu_reranker._model)
+    first_id = id(gpu_reranker._scorer)
     assert gpu_reranker.warm is True
     asyncio.run(gpu_reranker.warmup())
-    assert id(gpu_reranker._model) == first_id
+    assert id(gpu_reranker._scorer) == first_id
 
 
 def test_cpu_tier_contract() -> None:
@@ -127,5 +127,4 @@ def test_cpu_tier_contract() -> None:
         )
     )
     assert out[0].payload["title"] == "Thermal Insulated Winter Gloves"
-    r_model = r._model  # loaded lazily by the call above
-    assert r_model is not None
+    assert r._scorer is not None  # loaded lazily by the call above

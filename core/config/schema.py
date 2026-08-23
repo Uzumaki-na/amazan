@@ -66,6 +66,7 @@ class SharedConfig(BaseSettings):
     image_encoder: str = "ViT-B-16"
     image_pretrained: str = "dfn2b"
     reranker: str = "BAAI/bge-reranker-v2-m3"
+    serving_backend: Literal["torch", "onnx"] = "torch"
 
     # ── API startup (from YAML api:) ────────────────────────────
     api_warmup: Literal["none", "text", "image", "all"] = "all"
@@ -101,8 +102,10 @@ class SharedConfig(BaseSettings):
         env_tier = os.environ.get("DEPLOYMENT_TIER") or dotenv_values(_ENV_FILE).get(
             "DEPLOYMENT_TIER"
         )
-        # same precedence trap as the tier: init kwargs outrank env in
-        # pydantic-settings, so QDRANT_EMBEDDED_PATH needs an explicit probe
+        env_backend = os.environ.get("SERVING_BACKEND") or dotenv_values(_ENV_FILE).get(
+            "SERVING_BACKEND"
+        )
+        # same precedence trap: init kwargs outrank QDRANT_EMBEDDED_PATH env
         env_embedded = os.environ.get("QDRANT_EMBEDDED_PATH") or dotenv_values(_ENV_FILE).get(
             "QDRANT_EMBEDDED_PATH"
         )
@@ -113,6 +116,7 @@ class SharedConfig(BaseSettings):
             image_encoder=raw.get("models", {}).get("image_encoder", "ViT-B-16"),
             image_pretrained=raw.get("models", {}).get("image_pretrained", "dfn2b"),
             reranker=raw.get("models", {}).get("reranker", "BAAI/bge-reranker-v2-m3"),
+            serving_backend=env_backend or raw.get("serving", {}).get("backend", "torch"),
             qdrant_embedded_path=env_embedded or q.get("embedded_path", ""),
             api_warmup=raw.get("api", {}).get("warmup", "all"),
             qdrant_collection=q.get("collection", "amazan-products"),

@@ -57,8 +57,13 @@ models:
   text_encoder: BAAI/bge-m3
   image_encoder: ViT-B-16          # open_clip architecture
   image_pretrained: dfn2b          # open_clip checkpoint (QuickGELU variant)
-  reranker: BAAI/bge-reranker-v2-m3
-  gnn: amazan-gnn-product-encoder
+
+serving:
+  # Query-side model runtime: "torch" (eager PyTorch, default) or "onnx"
+  # (onnxruntime sessions over Data(amazan)/models/onnx exports; reranker
+  # runs the parity-gated int8 build, bge-m3 runs fp32 — int8 failed the
+  # 0.999 cosine gate at 0.983). Env override: SERVING_BACKEND.
+  backend: torch
 
 api:
   # Warm-load encoder models at app startup so the first query pays no

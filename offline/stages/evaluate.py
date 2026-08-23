@@ -222,6 +222,43 @@ def evaluate_dense(
     return run_dict, top_candidates
 
 
+RERANKER_BACKEND = "torch"  # set from --reranker-backend in main()
+_ORT_STATE: dict = {}
+
+
+def _score_pairs_onnx(pairs: list[list[str]], batch_size: int = 50) -> list[float]:
+    """Score pairs with the parity-gated int8 ORT graph (DW-2 eval gate)."""
+    if not _ORT_STATE:
+        import onnxruntime as ort
+        from transformers import AutoTokenizer
+
+        _ORT_STATE["tokenizer"] = AutoTokenizer.from_pretrained(RERANKER_NAME)
+        path = (
+            Path(__file__).resolve().parents[2]
+            / "Data(amazan)"
+            / "models"
+            / "onnx"
+            / "reranker-int8.onnx"
+        )
+        _ORT_STATE["session"] = ort.InferenceSession(
+            str(path), providers=["CPUExecutionProvider"]
+        )
+    tok, sess = _ORT_STATE["tokenizer"], _ORT_STATE["session"]
+    all_scores: list[float] = []
+    for i in range(0, len(pairs), batch_size):
+        chunk = pairs[i : i + batch_size]
+        inputs = tok(chunk, padding=True, truncation=True, max_length=256, return_tensors="np")
+        logits = sess.run(
+            None,
+            {
+                "input_ids": inputs["input_ids"].astype(np.int64),
+                "attention_mask": inputs["attention_mask"].astype(np.int64),
+            },
+        )[0].reshape(-1)
+        all_scores.extend(float(x) for x in logits)
+    return all_scores
+
+
 def _score_pairs_with_reranker(
     pairs: list[list[str]],
     tokenizer: AutoTokenizer,
@@ -229,6 +266,8 @@ def _score_pairs_with_reranker(
     batch_size: int = 50,
 ) -> list[float]:
     """Score query-candidate title pairs with the cross-encoder."""
+    if RERANKER_BACKEND == "onnx":
+        return _score_pairs_onnx(pairs, batch_size=batch_size)
     all_scores: list[float] = []
     with torch.no_grad():
         for i in range(0, len(pairs), batch_size):
@@ -361,7 +400,15 @@ def main() -> int:
     parser.add_argument(
         "--samples", type=int, default=500, help="Number of held-out test queries to evaluate"
     )
+    parser.add_argument(
+        "--reranker-backend",
+        choices=["torch", "onnx"],
+        default="torch",
+        help="score stage 3/4 pairs with eager torch or the int8 ORT graph (DW-2)",
+    )
     args = parser.parse_args()
+    global RERANKER_BACKEND  # noqa: PLW0603
+    RERANKER_BACKEND = parser.parse_args().reranker_backend
 
     cfg = _cfg()
     search_cfg = cfg.get("search", {})

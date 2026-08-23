@@ -2,7 +2,7 @@
 
 One port covers both modalities. The tier fixes device and dtype:
   k3s-gpu       fp16 on cuda (text ~33ms measured; image target ~8-15ms, ACs)
-  cpu          fp32 on cpu  (honestly slower; measured numbers in story artifacts)
+  cpu           fp32 on cpu  (honestly slower; measured numbers in story artifacts)
 
 Text (Story 3.3) uses FlagEmbedding's BGEM3FlagModel; image (Story 3.4) uses
 open_clip ViT-B-16 + dfn2b — both the SAME mechanisms as the offline stages
@@ -10,6 +10,13 @@ open_clip ViT-B-16 + dfn2b — both the SAME mechanisms as the offline stages
 one code path. For CLIP that means force_quick_gelu=True (dfn2b uses
 QuickGELU; the open_clip default loads wrong activations) and
 encode_image(normalize=True).
+
+DW-2 serving_backend: when SharedConfig.serving_backend == "onnx" (env
+SERVING_BACKEND), text encoding runs through the parity-gated ONNX graph
+exported by offline/stages/export_onnx.py instead of eager torch. The bge-m3
+graph is fp32 (its int8 build failed the 0.999 cosine gate at 0.9828); CLIP
+image encoding stays open_clip/torch in every backend (opt-in export exists
+for image-query ingestion only).
 
 Image input handling (3.4 AC): raw JPEG/PNG/WEBP bytes decoded in RAM (never
 written to disk, AD-12); corrupt/truncated bytes and unsupported formats
@@ -27,6 +34,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+from pathlib import Path
 
 import numpy as np
 
@@ -39,16 +47,75 @@ TEXT_MAX_LENGTH = 512  # AC: truncate at 512 tokens (model supports 8192; titles
 SUPPORTED_IMAGE_FORMATS = {"JPEG", "PNG", "WEBP"}
 IMAGE_MAX_SIDE = 2048  # downscale beyond this before the 224px CLIP transform
 
+_ONNX_DIR = Path(__file__).resolve().parents[2] / "Data(amazan)" / "models" / "onnx"
+
+
+class _TorchTextBackend:
+    """Eager torch path — the original Story 3.3 mechanism."""
+
+    label = "bge-m3 torch"
+
+    def __init__(self, name: str, *, use_fp16: bool, device: str) -> None:
+        from FlagEmbedding import BGEM3FlagModel
+
+        self.model = BGEM3FlagModel(name, use_fp16=use_fp16, device=device)
+
+    def encode_texts(self, texts: list[str]) -> np.ndarray:
+        out = self.model.encode(
+            texts,
+            batch_size=1,  # hot path: single query
+            max_length=TEXT_MAX_LENGTH,
+            return_dense=True,
+            return_sparse=False,
+            return_colbert_vecs=False,
+        )
+        return np.asarray(out["dense_vecs"])
+
+
+class _OnnxTextBackend:
+    """ORT session over the exported bge-m3 dense graph (fp32, parity 1.0)."""
+
+    label = "bge-m3 onnx(fp32)"
+
+    def __init__(self, name: str) -> None:
+        import onnxruntime as ort
+        from transformers import AutoTokenizer
+
+        self.tokenizer = AutoTokenizer.from_pretrained(name)
+        self.session = ort.InferenceSession(
+            str(_ONNX_DIR / "bge-m3-text.onnx"), providers=["CPUExecutionProvider"]
+        )
+
+    def encode_texts(self, texts: list[str]) -> np.ndarray:
+        probe = self.tokenizer(
+            texts, padding=True, truncation=True, max_length=TEXT_MAX_LENGTH, return_tensors="np"
+        )
+        feed = {
+            "input_ids": probe["input_ids"].astype(np.int64),
+            "attention_mask": probe["attention_mask"].astype(np.int64),
+        }
+        return self.session.run(None, feed)[0]
+
 
 class MultimodalEncoder(EncoderPort):
     """EncoderPort implementation composing the two query encoders."""
 
-    def __init__(self, config: SharedConfig, *, device: str, dtype: str) -> None:
+    def __init__(
+        self,
+        config: SharedConfig,
+        *,
+        device: str,
+        dtype: str,
+    ) -> None:
         if (device, dtype) not in {("cuda", "fp16"), ("cpu", "fp32")}:
             raise ValueError(f"unsupported tier contract: device={device}, dtype={dtype}")
         self._config = config
         self._device = device
         self._dtype = dtype
+        if config.serving_backend == "onnx":
+            # DW-2: query-side text encoding runs through the exported ORT
+            # graph instead of eager torch. CPU-only by construction.
+            self._device, self._dtype = "cpu", "onnx"
         self._text_model = None
         self._image_model = None  # Story 3.4
         self._text_lock = asyncio.Lock()
@@ -66,7 +133,8 @@ class MultimodalEncoder(EncoderPort):
 
     @property
     def backend(self) -> str:
-        return "BGE-M3 (text) + ViT-B/16 (image)"
+        runtime = "onnx" if self._config.serving_backend == "onnx" else "torch"
+        return f"BGE-M3 ({runtime}, text) + ViT-B/16 (image)"
 
     @property
     def warm_modalities(self) -> list[str]:
@@ -83,15 +151,11 @@ class MultimodalEncoder(EncoderPort):
     async def warmup(self, modalities: str = "text") -> None:
         """Eagerly load model(s); called from the app lifespan at startup."""
         if modalities in ("text", "all"):
-            await self._ensure_text_model()
-            logger.info(
-                "text encoder warm: %s on %s (%s)",
-                self._config.text_encoder,
-                self._device,
-                self._dtype,
-            )
+            model = await self._ensure_text_model()
+            logger.info("text encoder warm: %s (%s)", model.label, self._dtype)
         if modalities in ("image", "all"):
             await self._ensure_image_model()
+            logger.info("image encoder warm (open_clip ViT-B/16 %s)", self._dtype)
 
     async def _ensure_text_model(self):
         async with self._text_lock:
@@ -106,26 +170,17 @@ class MultimodalEncoder(EncoderPort):
         return self._image_model
 
     def _load_text_model(self):
-        # Same mechanism as the offline embed_text stage (Story 2.4) so query
-        # and corpus vectors share one code path. Weights from the HF cache.
-        from FlagEmbedding import BGEM3FlagModel
-
-        logger.info(
-            "loading %s (device=%s, fp16=%s) from HF cache...",
-            self._config.text_encoder,
-            self._device,
-            self._dtype == "fp16",
-        )
-        return BGEM3FlagModel(
-            self._config.text_encoder,
-            use_fp16=self._dtype == "fp16",
-            device=self._device,
+        if self._config.serving_backend == "onnx":
+            return _OnnxTextBackend(self._config.text_encoder)
+        return _TorchTextBackend(
+            self._config.text_encoder, use_fp16=self._dtype == "fp16", device=self._device
         )
 
     def _load_image_model(self):
         # Same mechanism as the offline embed_images stage (Story 2.4):
         # force_quick_gelu matches the dfn2b pretrained config — the open_clip
-        # default would load wrong activations.
+        # default would load wrong activations. Image queries stay on this
+        # path under every serving_backend (see module docstring).
         import open_clip
 
         arch, pretrained = self._config.image_encoder, self._config.image_pretrained
@@ -152,18 +207,7 @@ class MultimodalEncoder(EncoderPort):
 
         model = await self._ensure_text_model()
 
-        def _encode() -> np.ndarray:
-            out = model.encode(
-                [text],
-                batch_size=1,  # hot path: single query
-                max_length=TEXT_MAX_LENGTH,
-                return_dense=True,
-                return_sparse=False,
-                return_colbert_vecs=False,
-            )
-            return out["dense_vecs"][0]
-
-        dense = (await asyncio.to_thread(_encode)).astype(np.float32)
+        dense = (await asyncio.to_thread(model.encode_texts, [text]))[0].astype(np.float32)
         if dense.shape != (self._config.text_dense_dims,):
             raise RuntimeError(
                 f"text encoder returned {dense.shape}, expected ({self._config.text_dense_dims},)"

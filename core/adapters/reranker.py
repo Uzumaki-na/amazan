@@ -15,13 +15,16 @@ model class that mechanism wraps, and the same path already proven at scale
 by the Story 2.7 evaluate.py (50k+ pairs scored on this GPU, transformers
 5.14.1, fp16).
 
+DW-2 serving_backend: when SharedConfig.serving_backend == "onnx" (env
+SERVING_BACKEND) and CPU tier, scoring runs through the parity-gated int8
+ORT graph (Pearson 1.000 vs torch on export probes; 2273MB -> 570MB on
+disk). The dtype introspection label becomes "onnx_int8".
+
 Semantics:
   - only the first top_k candidates are scored; the rest pass through
     untouched (original order and scores) after the scored block
   - candidates need payload["title"] to be scoreable; title-less candidates
-    keep their ANN position/score after the scored block (the enrichment
-    gap — titles live in enriched.parquet, not the Qdrant payload — is a
-    Story 3.6 concern)
+    keep their ANN position/score after the scored block
   - scored candidates get the cross-encoder logit as .score (sorted desc,
     high = relevant) and keep provenance in payload["ann_score"]
 """
@@ -31,12 +34,82 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import replace
+from pathlib import Path
 
 from core.config import SharedConfig
 from core.ports.ann import ScoredCandidate
 from core.ports.reranker import RerankerPort
 
 logger = logging.getLogger("amazan.reranker")
+
+_ONNX_DIR = Path(__file__).resolve().parents[2] / "Data(amazan)" / "models" / "onnx"
+
+
+class _TorchScorer:
+    """Eager torch cross-encoder scorer (original Story 3.5 path)."""
+
+    label = "bge-reranker torch"
+
+    def __init__(self, tokenizer, model) -> None:
+        self.tokenizer = tokenizer
+        self.model = model
+
+    def score(self, pairs: list[list[str]], *, max_length: int, batch_size: int) -> list[float]:
+        import torch
+
+        scores: list[float] = []
+        with torch.no_grad():
+            for i in range(0, len(pairs), batch_size):
+                chunk = pairs[i : i + batch_size]
+                inputs = self.tokenizer(
+                    chunk,
+                    padding=True,
+                    truncation=True,
+                    max_length=max_length,
+                    return_tensors="pt",
+                ).to(self.model.device)
+                logits = self.model(**inputs).logits.view(-1).float()
+                scores.extend(logits.cpu().tolist())
+        return scores
+
+
+class _OrtScorer:
+    """int8 ONNX graph scorer — parity-gated at export time."""
+
+    label = "bge-reranker onnx(int8)"
+
+    def __init__(self, name: str) -> None:
+        import onnxruntime as ort
+        from transformers import AutoTokenizer
+
+        self.tokenizer = AutoTokenizer.from_pretrained(name)
+        self.session = ort.InferenceSession(
+            str(_ONNX_DIR / "reranker-int8.onnx"), providers=["CPUExecutionProvider"]
+        )
+
+    def score(self, pairs: list[list[str]], *, max_length: int, batch_size: int) -> list[float]:
+        scores: list[float] = []
+        for i in range(0, len(pairs), batch_size):
+            chunk = pairs[i : i + batch_size]
+            inputs = self.tokenizer(
+                chunk,
+                padding=True,
+                truncation=True,
+                max_length=max_length,
+                return_tensors="np",
+            )
+            logits = self.session.run(
+                None,
+                {
+                    "input_ids": inputs["input_ids"].astype(np.int64),
+                    "attention_mask": inputs["attention_mask"].astype(np.int64),
+                },
+            )[0]
+            scores.extend(logits.reshape(-1).tolist())
+        return scores
+
+
+import numpy as np  # noqa: E402  (used by _OrtScorer above)
 
 
 class BGERerankerAdapter(RerankerPort):
@@ -56,10 +129,14 @@ class BGERerankerAdapter(RerankerPort):
         self._config = config
         self._device = device
         self._dtype = dtype
+        if config.serving_backend == "onnx":
+            # DW-2: int8 ORT graph replaces eager torch (CPU tier semantics).
+            if device != "cpu":
+                raise ValueError("serving_backend=onnx is a CPU-tier runtime")
+            self._device, self._dtype = "cpu", "onnx_int8"
         self._batch_size = batch_size
         self._max_length = max_length
-        self._tokenizer = None
-        self._model = None
+        self._scorer = None
         self._lock = asyncio.Lock()
 
     # ── introspection (used by /health and tests) ────────────────────
@@ -78,25 +155,24 @@ class BGERerankerAdapter(RerankerPort):
 
     @property
     def warm(self) -> bool:
-        return self._model is not None
+        return self._scorer is not None
 
     # ── warm-loading (Story 3.5 AC: alongside the encoders) ──────────
 
     async def warmup(self) -> None:
         """Eagerly load the cross-encoder; called from the app lifespan."""
-        await self._ensure_model()
-        logger.info(
-            "reranker warm: %s on %s (%s)", self._config.reranker, self._device, self._dtype
-        )
+        scorer = await self._ensure_scorer()
+        logger.info("reranker warm: %s (%s)", scorer.label, self._dtype)
 
-    async def _ensure_model(self):
+    async def _ensure_scorer(self):
         async with self._lock:
-            if self._model is None:
-                self._tokenizer, self._model = await asyncio.to_thread(self._load_model)
-        return self._tokenizer, self._model
+            if self._scorer is None:
+                self._scorer = await asyncio.to_thread(self._load_scorer)
+        return self._scorer
 
-    def _load_model(self):
-        # transformers path: see module docstring for the AC deviation note.
+    def _load_scorer(self):
+        if self._config.serving_backend == "onnx":
+            return _OrtScorer(self._config.reranker)
         from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
         name = self._config.reranker
@@ -110,7 +186,7 @@ class BGERerankerAdapter(RerankerPort):
         model = AutoModelForSequenceClassification.from_pretrained(name)
         if self._dtype == "fp16":
             model = model.half()
-        return tokenizer, model.to(self._device).eval()
+        return _TorchScorer(tokenizer, model.to(self._device).eval())
 
     # ── RerankerPort ─────────────────────────────────────────────────
 
@@ -139,9 +215,11 @@ class BGERerankerAdapter(RerankerPort):
         if not scoreable:
             return head + tail  # nothing to score — pass through untouched
 
-        _, model = await self._ensure_model()
+        scorer = await self._ensure_scorer()
         pairs = [[query, c.payload["title"]] for c in scoreable]
-        scores = await asyncio.to_thread(self._score_pairs, pairs)
+        scores = await asyncio.to_thread(
+            scorer.score, pairs, max_length=self._max_length, batch_size=self._batch_size
+        )
 
         scored = [
             replace(c, score=float(s), payload={**c.payload, "ann_score": c.score})
@@ -149,21 +227,3 @@ class BGERerankerAdapter(RerankerPort):
         ]
         scored.sort(key=lambda c: c.score, reverse=True)
         return scored + no_title + tail
-
-    def _score_pairs(self, pairs: list[list[str]]) -> list[float]:
-        import torch
-
-        all_scores: list[float] = []
-        with torch.no_grad():
-            for i in range(0, len(pairs), self._batch_size):
-                chunk = pairs[i : i + self._batch_size]
-                inputs = self._tokenizer(
-                    chunk,
-                    padding=True,
-                    truncation=True,
-                    max_length=self._max_length,
-                    return_tensors="pt",
-                ).to(self._device)
-                logits = self._model(**inputs).logits.view(-1).float()
-                all_scores.extend(logits.cpu().tolist())
-        return all_scores
