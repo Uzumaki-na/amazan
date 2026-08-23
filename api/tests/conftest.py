@@ -191,7 +191,7 @@ def _build_fake_container(cfg: SharedConfig):
 @pytest.fixture()
 def api(monkeypatch):
     monkeypatch.setattr(main_mod, "build_container", _build_fake_container)
-    app = create_app(SharedConfig(deployment_tier="hf-spaces-cpu", api_warmup="none"))
+    app = create_app(SharedConfig(deployment_tier="cpu", api_warmup="none"))
     from fastapi.testclient import TestClient
 
     with TestClient(app) as client:

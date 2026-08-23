@@ -48,10 +48,10 @@ def test_gpu_tier_health_reports_server_mode_adapters(monkeypatch) -> None:
 
 
 def test_cpu_tier_health_reports_embedded_mode_adapters() -> None:
-    app = create_app(SharedConfig(deployment_tier="hf-spaces-cpu", api_warmup="none"))
+    app = create_app(SharedConfig(deployment_tier="cpu", api_warmup="none"))
     with TestClient(app) as client:
         body = client.get("/health").json()
-        assert body["tier"] == "hf-spaces-cpu"
+        assert body["tier"] == "cpu"
         assert body["readiness"]["ann"] == "qdrant_embedded"
         assert body["adapters"]["ann"]["mode"] == "embedded"
         assert body["adapters"]["encoder"]["device"] == "cpu"
@@ -77,7 +77,7 @@ def test_port_contract_full_stack() -> None:
     title-less candidates through without loading the cross-encoder."""
     import asyncio
 
-    app = create_app(SharedConfig(deployment_tier="hf-spaces-cpu", api_warmup="none"))
+    app = create_app(SharedConfig(deployment_tier="cpu", api_warmup="none"))
     with TestClient(app) as client:
         container = client.app.state.container
         with pytest.raises(RuntimeError, match="build it first"):

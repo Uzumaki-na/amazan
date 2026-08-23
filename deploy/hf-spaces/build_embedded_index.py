@@ -3,22 +3,25 @@
 The Tier-0 flow (build_index.py) upserts into the Qdrant SERVER; this script
 writes the same data — same parquet sources, same uuid5(asin) point ids,
 same named vectors + payloads — into a qdrant-client local-mode storage
-directory that ships with the HF Spaces Docker image and mounts at boot via
-qdrant.embedded_path (env QDRANT_EMBEDDED_PATH).
+directory that a container image ships at /app/embedded-index, opened via
+qdrant.embedded_path (env QDRANT_EMBEDDED_PATH). Host-neutral: works for any
+container host (HF Spaces deployment deferred 2026-08 — see README.md).
 
-Why not restore the server's .snapshot file: qdrant-client 1.18 local mode
-raises NotImplementedError on snapshot recovery (verified 2026-08-23), so
-the parquet artifacts remain the one true source and this rebuild is the
-supported path.
+Why not restore the server's .snapshot file: qdrant-client local mode raises
+NotImplementedError on snapshot recovery (verified 2026-08-23), so the
+parquet artifacts remain the one true source and this rebuild is the
+supported path. Build and serve with the SAME qdrant-client minor version —
+embedded storage is not portable across minors (verified 1.19 vs 1.18).
 
-Subsetting (--limit): HF Spaces free tier has ~16GB RAM and the models need
-~5GB fp32; a full 1.36M-product index adds ~9GB in local mode. Default
-recommendation for the free tier: --limit 250000 (~1.6GB vectors).
+Subsetting (--limit): local mode serves exact scans (~16KB/point on disk),
+so keep the subset small enough that scans stay cheap: default
+recommendation --limit 100000 (~1.6GB); the full 1.36M index is impractical
+in local mode.
 
 Usage (ML venv, from repo root — as a script; the hyphenated directory is
 not importable as a module):
     .venv-ml/Scripts/python.exe deploy/hf-spaces/build_embedded_index.py ^
-        --out deploy/hf-spaces/embedded-index --limit 250000
+        --out deploy/hf-spaces/embedded-index --limit 100000 --sample random
 
 Runbook prerequisite: nothing (reads local parquets only).
 """

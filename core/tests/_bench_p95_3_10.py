@@ -4,14 +4,14 @@ Sequential end-to-end text searches through the real stack (encode → ANN →
 rerank → response).
 
 Tier-aware (3.10b): on k3s-gpu this is the NFR-S1 gate (p95 ≤ 300 ms,
-requires the HNSW index GREEN). On hf-spaces-cpu it is an honest
+requires the HNSW index GREEN). On cpu it is an honest
 informational measurement — NFR-S1 is explicitly a Tier-0 budget; CPU text
 encoding alone measures ~1.4 s (3.3), so the script reports and exits 0.
 
     # GPU tier (port-forwards 6333+6334 up, collection green):
     .venv-ml/Scripts/python.exe -m core.tests._bench_p95_3_10 100
     # CPU tier with embedded data (QDRANT_EMBEDDED_PATH set, models ~5GB):
-    DEPLOYMENT_TIER=hf-spaces-cpu QDRANT_EMBEDDED_PATH=deploy/hf-spaces/embedded-index \
+    DEPLOYMENT_TIER=cpu QDRANT_EMBEDDED_PATH=deploy/hf-spaces/embedded-index \
         .venv-ml/Scripts/python.exe -m core.tests._bench_p95_3_10 20
 """
 
@@ -81,7 +81,7 @@ async def main() -> None:
     print(f"  p99  {p99:7.1f} ms")
     print(f"  max  {s[-1]:7.1f} ms   mean {statistics.mean(times):.1f} ms")
 
-    if cfg.is_hf_spaces:
+    if cfg.is_cpu:
         # informational only: NFR-S1 is a Tier-0 budget; CPU encode alone
         # measures ~1.4s (3.3 honest finding)
         print("\nCPU tier: informational measurement — NFR-S1 (p95 <= 300ms) is a k3s-gpu budget.")

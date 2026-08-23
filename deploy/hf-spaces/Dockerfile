@@ -1,4 +1,4 @@
-# amazan Tier 1 — HuggingFace Spaces (CPU-only)
+# amazan Tier 1 — CPU serving image (host TBD; HF Spaces deferred 2026-08)
 #
 # Serving image only: api/ + core/ + a pre-built embedded Qdrant index.
 # The index is built ONCE on a machine that has Data(amazan)/ parquets:
@@ -59,12 +59,12 @@ WORKDIR /app
 COPY core/ /app/core/
 COPY api/ /app/api/
 
-# Pre-built embedded Qdrant index (Tier-1 data path). HF Spaces runs the
-# container as uid 1000; the local-mode engine needs write access for its
-# sqlite journal and lock file.
+# Pre-built embedded Qdrant index (Tier-1 data path). Managed hosts run the
+# container as a non-root uid; the local-mode engine needs write access for
+# its sqlite journal and lock file.
 COPY --chown=1000:1000 deploy/hf-spaces/embedded-index /app/embedded-index
 
-ENV DEPLOYMENT_TIER=hf-spaces-cpu \
+ENV DEPLOYMENT_TIER=cpu \
     QDRANT_EMBEDDED_PATH=/app/embedded-index \
     HF_HOME=/tmp/hf-home \
     PYTHONUNBUFFERED=1

@@ -1,7 +1,13 @@
-# amazan on HuggingFace Spaces (Tier 1 — CPU)
+# amazan Tier 1 — CPU serving (host TBD)
 
-Deploy the amazan search API on HF Spaces with CPU-only inference.
-Used for portfolio / demo — not production.
+> **STATUS: DEFERRED (2026-08).** HF Spaces moved its Docker SDK behind paid
+> plans and Azure's free SKUs can't fit the fp32 stack, so cloud deployment is
+> postponed until a host is chosen. Everything below is verified working end
+> to end (image `kamida777/amazan-hf:latest` sits pushed on Docker Hub) and
+> the `cpu` tier remains fully supported locally via Step 2.
+
+Deploy the amazan search API with CPU-only inference. Used for
+portfolio / demo — not production.
 
 ## How Tier 1 works
 
@@ -14,11 +20,10 @@ the server, same `uuid5(asin)` keying). Note: qdrant-client local mode serves
 **exact scans**, not HNSW — at ≤200k that costs tens-to-hundreds of ms per
 query, dwarfed by the ~1.4s CPU encode. Collection config (HNSW/payload
 indexes) is kept server-parity for a possible future move to a real server.
-That directory is baked into the Docker image, because HF
-Spaces free tier has no persistent disk — anything written at runtime is wiped
-on restart/sleep.
+That directory is baked into the Docker image, because managed hosts provide
+no persistent disk — anything written at runtime is wiped on restart/sleep.
 
-| Aspect | Tier 0 (k3s-gpu) | Tier 1 (hf-spaces-cpu) |
+| Aspect | Tier 0 (k3s-gpu) | Tier 1 (`cpu`) |
 |--------|-------------------|------------------------|
 | Inference | GPU fp16 | CPU fp32 |
 | Encoder | BGE-M3 (GPU, ~33ms) | BGE-M3 (CPU, ~1.4s) |
@@ -40,9 +45,9 @@ Requires the DVC-pulled parquets from Stories 2.x:
 - `--sample random` (seeded, default) spans all categories — head subsets
   cluster into one category and wreck search quality.
 - Sizing (~16KB/point on disk): 50k ≈ 0.8GB, 100k ≈ 1.6GB, 200k ≈ 3.2GB.
-  100k is the recommended demo default: fits free-tier RAM comfortably next
-  to the ~5GB of fp32 models. The full 1.36M index (~21GB) does NOT fit a
-  16GB-RAM free Space usefully.
+  100k is the recommended demo default: fits small-host RAM comfortably next
+  to the ~5GB of fp32 models. The full 1.36M index (~21GB) is impractical in
+  local mode (exact scans + RAM).
 - Output: `embedded-index/` (+ `embedded-index.meta.json` with point count,
   sample mode, build time). Both are gitignored build artifacts.
   `hnsw_status` in the meta reflects collection optimizer state only — local
@@ -51,7 +56,7 @@ Requires the DVC-pulled parquets from Stories 2.x:
 ## Step 2 — Verify locally (no Docker)
 
 ```bash
-DEPLOYMENT_TIER=hf-spaces-cpu \
+DEPLOYMENT_TIER=cpu \
 QDRANT_EMBEDDED_PATH=deploy/hf-spaces/embedded-index \
   .venv-ml/Scripts/python.exe -m uvicorn api.main:app --port 8123
 ```
@@ -64,7 +69,7 @@ Tier-aware bench (CPU run is an honest informational measurement — NFR-S1's
 300ms budget is explicitly Tier-0):
 
 ```bash
-DEPLOYMENT_TIER=hf-spaces-cpu QDRANT_EMBEDDED_PATH=deploy/hf-spaces/embedded-index \
+DEPLOYMENT_TIER=cpu QDRANT_EMBEDDED_PATH=deploy/hf-spaces/embedded-index \
   .venv-ml/Scripts/python.exe -m core.tests._bench_p95_3_10 20
 ```
 
@@ -79,7 +84,10 @@ The image contains: serving deps (trimmed to actual imports), `api/`, `core/`,
 and the index at `/app/embedded-index`. Model weights are NOT baked — they
 download from the public HF hub at first boot into `HF_HOME=/tmp/hf-home`.
 
-## Step 4 — Create the Space
+## Step 4 — Create the Space (DEFERRED — requires paid plan)
+
+HF Spaces gated its Docker SDK behind paid plans (~mid-2026); these steps are
+kept for when deployment resumes.
 
 1. https://huggingface.co/new-space → SDK: **Docker** (Blank template)
 2. Settings → Variables & secrets:

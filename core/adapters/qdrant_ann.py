@@ -1,8 +1,8 @@
 """Qdrant ANN adapter (Story 3.2) — search over the amazan-products collection.
 
 k3s-gpu tier talks to the Qdrant server over gRPC (port-forwarded
-svc/qdrant 6333, or in-cluster); the hf-spaces-cpu tier uses Qdrant's
-embedded in-memory mode with a pre-loaded snapshot (Tier 1, AD-5).
+svc/qdrant 6333, or in-cluster); the cpu tier uses Qdrant's embedded mode
+with a persistent local-mode storage directory built offline (Tier 1, AD-5).
 
 Error handling contract (story AC):
   - connection refused / timeout -> retry (3x, exponential backoff), then

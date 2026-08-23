@@ -53,7 +53,7 @@ _Unobvious rules AI agents must follow when implementing code. NOT a general REA
 - **AD-2 — Offline owns all artifacts, online reads only**: Index mutated only offline. No upsert/create collection reachable from hot path.
 - **AD-3 — Three named ports, config-switched adapters**: ANNPort / EncoderPort / RerankerPort in `core/`. Adding an adapter = new adapter in `core/`, never an `api/` change.
 - **AD-4 — Shared config + secrets**: `core/config/shared.yaml` (dims, HNSW params, deployment.tier, Qdrant field schema). Secrets in gitignored `.env` via pydantic-settings. NEVER in YAML.
-- **AD-5 — Two deployment tiers**: Tier 0 = local k3s GPU fp16; Tier 1 = HF Spaces CPU, Qdrant EMBEDDED read-only, CPU adapters. Same codebase, adapter-switched.
+- **AD-5 — Two deployment tiers**: Tier 0 = local k3s GPU fp16; Tier 1 = CPU (`tier: cpu`, Qdrant EMBEDDED read-only, CPU adapters; cloud host TBD — HF Spaces deferred 2026-08, Azure declined for now). Same codebase, adapter-switched.
 - **AD-10 — Qdrant two-tier**: One collection, ASIN string IDs, 3 vectors: text_dense 1024-d fp16 (BGE-M3), image 512-d fp16 (ViT-B/16), graph 64-d fp16 (GNN). Sparse vectors in Qdrant sparse index.
 
 ### Hardware binding constraint

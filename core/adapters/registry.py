@@ -3,8 +3,8 @@
 deployment.tier (shared.yaml, overridable via DEPLOYMENT_TIER env / .env,
 AD-4) selects the adapter set:
 
-  k3s-gpu        ANN: Qdrant server (gRPC)      encoders cuda:fp16   rerank top-50
-  hf-spaces-cpu  ANN: Qdrant embedded :memory:  encoders cpu:fp32    rerank top-20
+  k3s-gpu   ANN: Qdrant server (gRPC)            encoders cuda:fp16   rerank top-50
+  cpu       ANN: Qdrant embedded (path mode)     encoders cpu:fp32    rerank top-20
 
 Swapping tiers must never require an api/ change (AD-3): only this module
 knows the tier-to-adapter mapping. Adapter modules are imported lazily
@@ -49,7 +49,7 @@ def build_container(
         ann = ann or _build_gpu_ann(config)
         encoder = encoder or _build_gpu_encoder(config)
         reranker = reranker or _build_gpu_reranker(config)
-    elif config.is_hf_spaces:
+    elif config.is_cpu:
         ann = ann or _build_embedded_ann(config)
         encoder = encoder or _build_cpu_encoder(config)
         reranker = reranker or _build_cpu_reranker(config)
@@ -81,7 +81,7 @@ def _build_gpu_reranker(config: SharedConfig) -> RerankerPort:
     return BGERerankerAdapter(config, device="cuda", dtype="fp16")
 
 
-# ── hf-spaces-cpu (Tier 1) ─────────────────────────────────────────────
+# ── cpu (Tier 1) ────────────────────────────────────────────────────────
 
 
 def _build_embedded_ann(config: SharedConfig) -> ANNPort:

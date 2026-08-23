@@ -35,7 +35,7 @@ def adapter() -> QdrantAnnAdapter:
     """Embedded adapter with a tiny 4-product collection (like amazan-products)."""
     from qdrant_client.models import Distance, PointStruct, VectorParams
 
-    a = QdrantAnnAdapter(SharedConfig(deployment_tier="hf-spaces-cpu"), embedded=True)
+    a = QdrantAnnAdapter(SharedConfig(deployment_tier="cpu"), embedded=True)
     vectors = {name: VectorParams(size=d, distance=Distance.COSINE) for name, d in DIM.items()}
     a.client.create_collection(a.collection, vectors_config=vectors)
     products = [
@@ -184,9 +184,7 @@ def test_top_k_limits_results(adapter) -> None:
 
 
 def test_collection_not_found_gives_clear_error(adapter) -> None:
-    adapter._config = SharedConfig(
-        deployment_tier="hf-spaces-cpu", qdrant_collection="no-such-collection"
-    )
+    adapter._config = SharedConfig(deployment_tier="cpu", qdrant_collection="no-such-collection")
     with pytest.raises(RuntimeError, match="build it first"):
         _search(adapter, top_k=1)
 
@@ -224,7 +222,7 @@ def path_store(tmp_path):
 
     store = tmp_path / "embedded-index"
     b = QdrantClient(path=str(store))
-    cfg = SharedConfig(deployment_tier="hf-spaces-cpu")
+    cfg = SharedConfig(deployment_tier="cpu")
     b.create_collection(
         cfg.qdrant_collection,
         vectors_config={
@@ -247,7 +245,7 @@ def path_store(tmp_path):
 
 
 def test_path_mode_opens_serves_and_checks_healthy(path_store) -> None:
-    cfg = SharedConfig(deployment_tier="hf-spaces-cpu", qdrant_embedded_path=str(path_store))
+    cfg = SharedConfig(deployment_tier="cpu", qdrant_embedded_path=str(path_store))
     a = QdrantAnnAdapter(cfg, embedded=True)
     assert a.mode == "embedded"
     assert asyncio.run(a.check_connection()) is True
@@ -261,7 +259,7 @@ def test_path_mode_without_collection_fails_at_boot(tmp_path) -> None:
     # not the first search (3.10b fail-fast contract).
     empty = tmp_path / "dataless"
     empty.mkdir()
-    cfg = SharedConfig(deployment_tier="hf-spaces-cpu", qdrant_embedded_path=str(empty))
+    cfg = SharedConfig(deployment_tier="cpu", qdrant_embedded_path=str(empty))
     a = QdrantAnnAdapter(cfg, embedded=True)
     with pytest.raises(RuntimeError, match="build_embedded_index"):
         asyncio.run(a.check_connection())

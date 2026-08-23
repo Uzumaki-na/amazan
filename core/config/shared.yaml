@@ -7,12 +7,12 @@ project:
   version: "0.1.0"
 
 deployment:
-  # Valid values: "k3s-gpu", "hf-spaces-cpu"
+  # Valid values: "k3s-gpu", "cpu"
   tier: k3s-gpu
 
 qdrant:
   collection: amazan-products
-  # Tier 1 (hf-spaces-cpu): optional path to a persistent embedded-mode
+  # Tier 1 (cpu): optional path to a persistent embedded-mode
   # storage directory (built by deploy/hf-spaces/build_embedded_index.py).
   # Empty = in-memory :memory: (tests / dataless boots). Env override:
   # QDRANT_EMBEDDED_PATH.

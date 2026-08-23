@@ -69,12 +69,12 @@ def test_k3s_gpu_tier_selects_gpu_builders(monkeypatch) -> None:
     assert isinstance(container.ann, _FakeANN)
 
 
-def test_hf_spaces_tier_selects_cpu_builders(monkeypatch) -> None:
+def test_cpu_tier_selects_cpu_builders(monkeypatch) -> None:
     calls: list[str] = []
     _patch_builders(monkeypatch, CPU_BUILDERS, calls)
-    container = build_container(SharedConfig(deployment_tier="hf-spaces-cpu"))
+    container = build_container(SharedConfig(deployment_tier="cpu"))
     assert sorted(calls) == sorted(CPU_BUILDERS)
-    assert container.tier == "hf-spaces-cpu"
+    assert container.tier == "cpu"
 
 
 def test_explicit_injection_skips_builders(monkeypatch) -> None:
@@ -109,5 +109,5 @@ def test_yaml_tier_used_when_no_override(monkeypatch) -> None:
 
 
 def test_env_var_overrides_yaml_tier(monkeypatch) -> None:
-    monkeypatch.setenv("DEPLOYMENT_TIER", "hf-spaces-cpu")
-    assert SharedConfig.create().deployment_tier == "hf-spaces-cpu"
+    monkeypatch.setenv("DEPLOYMENT_TIER", "cpu")
+    assert SharedConfig.create().deployment_tier == "cpu"

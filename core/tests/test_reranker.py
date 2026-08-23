@@ -113,7 +113,7 @@ def test_warmup_loads_once(gpu_reranker) -> None:
 
 def test_cpu_tier_contract() -> None:
     """fp32 CPU tier: top_k=20 from effective_rerank_k; small rerank works."""
-    cfg = SharedConfig(deployment_tier="hf-spaces-cpu")
+    cfg = SharedConfig(deployment_tier="cpu")
     assert cfg.effective_rerank_k == 20
     r = BGERerankerAdapter(cfg, device="cpu", dtype="fp32")
     assert r.top_k == 20

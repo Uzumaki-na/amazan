@@ -31,7 +31,7 @@ def gpu_encoder():
 
 @pytest.fixture(scope="module")
 def cpu_encoder():
-    cfg = SharedConfig(deployment_tier="hf-spaces-cpu")
+    cfg = SharedConfig(deployment_tier="cpu")
     return MultimodalEncoder(cfg, device="cpu", dtype="fp32")
 
 

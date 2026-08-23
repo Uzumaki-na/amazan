@@ -34,7 +34,7 @@ class SharedConfig(BaseSettings):
     )
 
     # ── Deployment ──────────────────────────────────────────────
-    deployment_tier: Literal["k3s-gpu", "hf-spaces-cpu"] = "k3s-gpu"
+    deployment_tier: Literal["k3s-gpu", "cpu"] = "k3s-gpu"
 
     # ── MinIO ──────────────────────────────────────────────────
     minio_root_user: str = "minioadmin"
@@ -132,8 +132,8 @@ class SharedConfig(BaseSettings):
         return self.deployment_tier == "k3s-gpu"
 
     @property
-    def is_hf_spaces(self) -> bool:
-        return self.deployment_tier == "hf-spaces-cpu"
+    def is_cpu(self) -> bool:
+        return self.deployment_tier == "cpu"
 
     @property
     def effective_rerank_k(self) -> int:

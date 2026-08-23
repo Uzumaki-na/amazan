@@ -2,7 +2,7 @@
 
 One port covers both modalities. The tier fixes device and dtype:
   k3s-gpu       fp16 on cuda (text ~33ms measured; image target ~8-15ms, ACs)
-  hf-spaces-cpu fp32 on cpu  (honestly slower; measured numbers in story artifacts)
+  cpu          fp32 on cpu  (honestly slower; measured numbers in story artifacts)
 
 Text (Story 3.3) uses FlagEmbedding's BGEM3FlagModel; image (Story 3.4) uses
 open_clip ViT-B-16 + dfn2b — both the SAME mechanisms as the offline stages
