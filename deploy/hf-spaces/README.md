@@ -3,85 +3,99 @@
 Deploy the amazan search API on HF Spaces with CPU-only inference.
 Used for portfolio / demo — not production.
 
-## When to use this
+## How Tier 1 works
 
-- You want a live demo link to share (not just a local cluster)
-- The full GPU stack (Tier 0) runs on your laptop; HF Spaces is the
-  always-on public face
-- Latency will be higher (CPU inference, Qdrant embedded) — that's expected
-
-## Prerequisites
-
-- [Built Qdrant index](https://github.com/your-org/amazan) from Story 2.6
-- Docker image pushed to Docker Hub / GHCR
-- [HuggingFace account](https://huggingface.co/join)
-
-## Quick Deploy
-
-### Option A: Docker Space (recommended)
-
-1. **Build the image**
-
-   ```bash
-   docker build -t your-org/amazan-hf:latest -f deploy/hf-spaces/Dockerfile .
-   docker push your-org/amazan-hf:latest
-   ```
-
-2. **Create Space**
-   - Go to https://huggingface.co/new-space
-   - Name: `amazan-search`
-   - License: MIT
-   - Space SDK: **Docker**
-   - Dockerfile path: `deploy/hf-spaces/Dockerfile`
-   - Set env var: `DEPLOYMENT_TIER=hf-spaces-cpu`
-
-3. **Push** — HF builds and deploys automatically
-
-### Option B: Static files Space
-
-1. Copy the entire repo to a HF Space (Git-based)
-2. `deploy/hf-spaces/Dockerfile` is auto-detected
-3. Add `QDRANT_URL` secret pointing to a reachable Qdrant instance
-   (or bake the snapshot into the image for embedded mode)
-
-## Environment Variables
-
-| Variable | Required | Default | Notes |
-|----------|----------|---------|-------|
-| `DEPLOYMENT_TIER` | Yes | — | Must be `hf-spaces-cpu` |
-| `QDRANT_URL` | Only if server mode | `http://localhost:6333` | Embedded mode if omitted |
-| `HF_TOKEN` | No | — | For gated model downloads |
-| `MLFLOW_TRACKING_URI` | No | — | Disables MLflow logging if empty |
-
-## What's different from Tier 0 (GPU)
+Same three-stage retrieval as Tier 0 (k3s-gpu): **encode query → ANN → rerank**.
+No embeddings are generated at deploy time — the product vectors come from the
+existing offline parquet artifacts (`Data(amazan)/embeddings/`). The one-time
+`build_embedded_index.py` step is a data-mover: it upserts those precomputed
+vectors into a persistent **Qdrant embedded** storage directory (same engine as
+the server, same `uuid5(asin)` keying). Note: qdrant-client local mode serves
+**exact scans**, not HNSW — at ≤200k that costs tens-to-hundreds of ms per
+query, dwarfed by the ~1.4s CPU encode. Collection config (HNSW/payload
+indexes) is kept server-parity for a possible future move to a real server.
+That directory is baked into the Docker image, because HF
+Spaces free tier has no persistent disk — anything written at runtime is wiped
+on restart/sleep.
 
 | Aspect | Tier 0 (k3s-gpu) | Tier 1 (hf-spaces-cpu) |
 |--------|-------------------|------------------------|
 | Inference | GPU fp16 | CPU fp32 |
-| Encoder | BGE-M3 (GPU, 30-80ms) | BGE-M3 (CPU, 2-4× slower) |
-| Reranker | BGE-Reranker top-50 | BGE-Reranker top-20 (reduced) |
-| ANN | Qdrant server (remote) | Qdrant embedded (in-process) |
-| Latency | p95 ≤ 300ms | [FLOOR] — likely 1-3s |
-| API only | Yes | Yes |
+| Encoder | BGE-M3 (GPU, ~33ms) | BGE-M3 (CPU, ~1.4s) |
+| Reranker | top-50 | top-20 |
+| ANN | Qdrant server pod, gRPC (HNSW) | Qdrant embedded, in-process (exact scan) |
+| Index scale | 1.36M products | subset (see below) |
+| Latency | p95 ≤ 300ms (NFR-S1) | seconds — informational only |
 
-## Exporting the Qdrant index for embedded mode
+## Step 1 — Build the embedded index (one-time, local)
 
-Before deploying, export the built index from your local Qdrant:
+Requires the DVC-pulled parquets from Stories 2.x:
 
 ```bash
-# Port-forward Qdrant
-kubectl -n amazan-infra port-forward svc/qdrant 6333:6333 &
-
-# Export snapshot
-./deploy/hf-spaces/qdrant-export.sh
-
-# The snapshot is saved to: ./deploy/hf-spaces/qdrant-snapshot/
-# Include this in the Docker image via COPY.
+.venv-ml/Scripts/python.exe deploy/hf-spaces/build_embedded_index.py \
+    --out deploy/hf-spaces/embedded-index \
+    --limit 100000 --sample random
 ```
+
+- `--sample random` (seeded, default) spans all categories — head subsets
+  cluster into one category and wreck search quality.
+- Sizing (~16KB/point on disk): 50k ≈ 0.8GB, 100k ≈ 1.6GB, 200k ≈ 3.2GB.
+  100k is the recommended demo default: fits free-tier RAM comfortably next
+  to the ~5GB of fp32 models. The full 1.36M index (~21GB) does NOT fit a
+  16GB-RAM free Space usefully.
+- Output: `embedded-index/` (+ `embedded-index.meta.json` with point count,
+  sample mode, build time). Both are gitignored build artifacts.
+  `hnsw_status` in the meta reflects collection optimizer state only — local
+  mode does not build HNSW (see note above).
+
+## Step 2 — Verify locally (no Docker)
+
+```bash
+DEPLOYMENT_TIER=hf-spaces-cpu \
+QDRANT_EMBEDDED_PATH=deploy/hf-spaces/embedded-index \
+  .venv-ml/Scripts/python.exe -m uvicorn api.main:app --port 8123
+```
+
+Boot must log `qdrant_embedded` readiness + `loaded_cpu_fp32` ×3. A missing or
+dataless path fails the startup probe (`RuntimeError … build_embedded_index.py`)
+— by design; Tier 1 never serves silently degraded.
+
+Tier-aware bench (CPU run is an honest informational measurement — NFR-S1's
+300ms budget is explicitly Tier-0):
+
+```bash
+DEPLOYMENT_TIER=hf-spaces-cpu QDRANT_EMBEDDED_PATH=deploy/hf-spaces/embedded-index \
+  .venv-ml/Scripts/python.exe -m core.tests._bench_p95_3_10 20
+```
+
+## Step 3 — Build and push the image
+
+```bash
+docker build -t <dockerhub-user>/amazan-hf:latest -f deploy/hf-spaces/Dockerfile .
+docker push <dockerhub-user>/amazan-hf:latest
+```
+
+The image contains: serving deps (trimmed to actual imports), `api/`, `core/`,
+and the index at `/app/embedded-index`. Model weights are NOT baked — they
+download from the public HF hub at first boot into `HF_HOME=/tmp/hf-home`.
+
+## Step 4 — Create the Space
+
+1. https://huggingface.co/new-space → SDK: **Docker** (Blank template)
+2. Settings → Variables & secrets:
+   - nothing required — `DEPLOYMENT_TIER` and `QDRANT_EMBEDDED_PATH` are set
+     in the image itself
+   - optional secret if you later gate models: `HF_TOKEN`
+3. Settings → Container → Docker image: `<dockerhub-user>/amazan-hf:latest`
+4. Hardware: CPU basic (2 vCPU, 16GB RAM)
+
+HF runs the container as uid 1000; the image chowns the index directory so the
+embedded engine can take its lock.
 
 ## Notes
 
-- HF Spaces free tier has ~16GB RAM and 2 vCPUs — fits the model set
-- No GPU available — all compute is CPU-only
-- Cold start takes ~2-3 min (model loading)
-- Space sleeps after 48h inactivity on free tier
+- Cold start ≈ model download + fp32 warm-load ≈ 5–8 min; subsequent restarts
+  re-download weights (ephemeral disk).
+- Free tier sleeps after 48h inactivity; wake = fresh container.
+- Rebuilding the index after data changes: rerun Step 1, then Steps 3–4
+  (re-push image).

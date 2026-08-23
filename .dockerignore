@@ -1,0 +1,41 @@
+# Keep the build context to serving code + baked index only.
+# Everything else (multi-GB parquets, models, caches) stays out.
+
+# Data & offline pipeline artifacts
+Data*/
+data/
+dvc.lock
+dvc.yaml
+offline/
+
+# Python envs / caches
+.venv*/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Tooling / agent dirs
+.bmad*/
+.claude/
+.codebase-memory/
+.git/
+.github/
+.vscode/
+
+# Docs & research
+docs/
+ride-research/
+benchs/
+imgs/
+web/
+charts/
+
+# Local build logs / db
+*.log
+mlflow.db
+build_index.log
+
+# Index meta (the index dir itself IS COPYed — do not exclude
+# deploy/hf-spaces/embedded-index)
+deploy/hf-spaces/qdrant-snapshot/
