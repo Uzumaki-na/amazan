@@ -17,6 +17,21 @@ class SortKey(str, Enum):
     popularity = "popularity"
 
 
+class SimilarAxis(str, Enum):
+    """FR-2.1 — named similarity axes, mapped to Qdrant named vectors."""
+
+    textual = "textual"
+    visual = "visual"
+    bought_together = "bought-together"
+
+
+AXIS_VECTOR_NAME = {
+    SimilarAxis.textual: "text_dense",
+    SimilarAxis.visual: "image",
+    SimilarAxis.bought_together: "graph",
+}
+
+
 class SearchRequest(BaseModel):
     """POST /api/v1/search body (text form 3.6; image form 3.7 — FR-1.2).
 
@@ -71,6 +86,10 @@ class ProductOut(BaseModel):
     reviews: int | None = None
     is_best_seller: bool | None = None
     bought_in_last_month: int | None = None
+    similar_link: str | None = Field(
+        default=None,
+        description="Recursive /similar navigation URL (FR-2.3); null on /search",
+    )
 
 
 class SearchResponse(BaseModel):
@@ -85,3 +104,37 @@ class SearchResponse(BaseModel):
     )
     similar: list[ProductOut] = Field(default_factory=list)
     total: int = Field(description="Candidate count before rerank")
+
+
+class SimilarParams(BaseModel):
+    """Query parameters for GET /api/v1/similar/{asin} (Story 3.8).
+
+    Same filters/sorts as search, plus axis selection (FR-2.1), category
+    scoping (FR-2.4), and recursive navigation (FR-2.3).
+    """
+
+    axis: SimilarAxis | None = Field(
+        default=None, description="Defaults to search.default_axis (shared.yaml, FR-2.2)"
+    )
+    limit: int = Field(default=20, ge=1, le=100)
+    search_all: bool = Field(
+        default=False, description="Disable the default same-category scoping (FR-2.4)"
+    )
+    category_id: int | list[int] | None = None
+    price_min: float | None = Field(default=None, ge=0)
+    price_max: float | None = Field(default=None, ge=0)
+    min_stars: float | None = Field(default=None, ge=0, le=5)
+    isBestSeller: bool | None = None
+    sort: SortKey = SortKey.similarity
+
+
+class SimilarResponse(BaseModel):
+    """FR-2.1/2.3/2.4 — axis-aware similar products for an anchor ASIN."""
+
+    asin: str = Field(description="The anchor product")
+    axis: SimilarAxis = Field(description="Active similarity axis (echoed for the UI)")
+    total: int = Field(description="Candidate count after scoping, before the limit trim")
+    results: list[ProductOut] = Field(
+        default_factory=list,
+        description="Ranked similar products; each carries a similar_link for recursion",
+    )

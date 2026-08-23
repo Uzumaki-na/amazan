@@ -226,3 +226,45 @@ class QdrantAnnAdapter(ANNPort):
 
     def close(self) -> None:
         self._client.close()
+
+    # ── point lookups (Story 3.8) ────────────────────────────────────
+
+    def _point_id(self, asin: str) -> str:
+        """Point-id keying contract from build_index (Story 2.6):
+        uuid5(NAMESPACE_URL, asin) — deterministic ASIN -> point id."""
+        import uuid
+
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, asin))
+
+    async def get_point(self, asin: str) -> ScoredCandidate | None:
+        """Payload-only point lookup by ASIN (point-id keying: uuid5(asin))."""
+        points = await asyncio.to_thread(
+            self._client.retrieve,
+            collection_name=self.collection,
+            ids=[self._point_id(asin)],
+            with_payload=True,
+            with_vectors=False,  # qdrant-client 1.18: plural, both modes
+        )
+        if not points:
+            return None
+        p = points[0]
+        payload = dict(p.payload or {})
+        return ScoredCandidate(asin=payload.get("asin", asin), score=0.0, payload=payload)
+
+    async def get_vector(self, asin: str, *, vector_name: str = "text_dense") -> list[float] | None:
+        """One named vector of a product; None if the ASIN or that vector
+        is missing (e.g. the 226 partial-image products on the image axis)."""
+        points = await asyncio.to_thread(
+            self._client.retrieve,
+            collection_name=self.collection,
+            ids=[self._point_id(asin)],
+            with_payload=False,
+            with_vectors=True,  # qdrant-client 1.18: plural, both modes
+        )
+        if not points:
+            return None
+        vector = points[0].vector
+        if isinstance(vector, dict):  # named vectors
+            raw = vector.get(vector_name)
+            return [float(x) for x in raw] if raw else None
+        return [float(x) for x in vector] if vector else None

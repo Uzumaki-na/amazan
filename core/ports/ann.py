@@ -41,3 +41,13 @@ class ANNPort(ABC):
             Ranked list of ScoredCandidate, highest-score first.
         """
         ...
+
+    # Point lookups (Story 3.8): concrete defaults so existing port fakes
+    # keep working; adapters that back /similar override both.
+    async def get_point(self, asin: str) -> ScoredCandidate | None:
+        """Payload-only point lookup by ASIN; None if the ASIN is unknown."""
+        raise NotImplementedError("get_point is not implemented by this adapter")
+
+    async def get_vector(self, asin: str, *, vector_name: str = "text_dense") -> list[float] | None:
+        """One named vector of a product by ASIN; None if ASIN or vector missing."""
+        raise NotImplementedError("get_vector is not implemented by this adapter")
