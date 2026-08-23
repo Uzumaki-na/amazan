@@ -16,6 +16,7 @@ from typing import Any, AsyncIterator
 from fastapi import FastAPI
 from prometheus_fastapi_instrumentator import Instrumentator
 
+from api.routers import explain as explain_router
 from api.routers import search as search_router
 from api.routers import similar as similar_router
 from core.adapters import AdapterContainer, build_container
@@ -86,6 +87,7 @@ def create_app(config: SharedConfig | None = None) -> FastAPI:
 
     app.include_router(search_router.router)
     app.include_router(similar_router.router)
+    app.include_router(explain_router.router)
 
     Instrumentator().instrument(app).expose(app)
     return app

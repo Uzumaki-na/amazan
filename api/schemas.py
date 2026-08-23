@@ -138,3 +138,51 @@ class SimilarResponse(BaseModel):
         default_factory=list,
         description="Ranked similar products; each carries a similar_link for recursion",
     )
+
+
+class CategoryMatch(BaseModel):
+    """Leaf-category match between anchor and candidate (FR-3.1)."""
+
+    name: str | None = Field(description="Candidate's category name")
+    score: float = Field(description="1.0 same leaf category, 0.0 different (no taxonomy online)")
+
+
+class PriceRange(BaseModel):
+    anchor: float | None = None
+    candidate: float | None = None
+
+
+class BudgetFit(BaseModel):
+    percent_under: int = Field(description="Candidate % under the anchor price; negative = over")
+
+
+class ExplainSignals(BaseModel):
+    """Why-this-candidate signals; null where data is unavailable (AC)."""
+
+    same_brand: bool | None = Field(
+        default=None, description="Always null: the corpus has no brand data (2.5 rescope)"
+    )
+    same_category: bool | None = None
+    price_range: PriceRange | None = None
+    budget_fit: BudgetFit | None = None
+    bought_together_frequency: float | None = Field(
+        default=None,
+        description="Co-purchase strength: graph-vector cosine (the learned collaborative signal)",
+    )
+    visual_similarity: float | None = Field(
+        default=None, description="Image-vector cosine; null when either image vector is missing"
+    )
+    rerank_score: float | None = Field(
+        default=None, description="Cross-encoder logit anchor-title vs candidate-title"
+    )
+
+
+class ExplainResponse(BaseModel):
+    """FR-3.1/3.2/3.3 — structured, axis-aware, human-legible rationale."""
+
+    asin: str
+    anchor_asin: str
+    axis: SimilarAxis
+    category_match: CategoryMatch
+    signals: ExplainSignals
+    summary: str = Field(description="One-sentence human-legible rationale (FR-3.3)")
