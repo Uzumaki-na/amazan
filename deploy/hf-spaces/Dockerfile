@@ -21,13 +21,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # CPU-only PyTorch first (separate from the rest to avoid index-url bleed)
 RUN pip install --no-cache-dir \
     torch==2.13.0 \
+    torchvision==0.28.0 \
     --index-url https://download.pytorch.org/whl/cpu
-
 # ML serving deps (CPU variants)
 RUN pip install --no-cache-dir \
     transformers==5.14.1 \
     open-clip-torch==3.3.0 \
-    FlagEmbedding==1.4.0
+    FlagEmbedding==1.4.0 \
+    accelerate==1.14.0 \
+    sentencepiece==0.2.2
 
 # API / config deps
 RUN pip install --no-cache-dir \
@@ -39,8 +41,8 @@ RUN pip install --no-cache-dir \
     pydantic==2.13.4 \
     pydantic-settings==2.14.2 \
     python-dotenv==1.2.2 \
-    pyyaml==6.0 \
-    qdrant-client==1.18.0
+    pyyaml==6.0.3 \
+    qdrant-client==1.19.0
 
 FROM python:3.12-slim
 

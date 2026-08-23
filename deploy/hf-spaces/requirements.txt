@@ -12,7 +12,7 @@ uvicorn==0.51.0
 httpx==0.28.1
 prometheus-client==0.26.0
 prometheus-fastapi-instrumentator==8.1.0
-
+pyyaml==6.0.3
 # ── Config ───────────────────────────────────────────────
 pydantic==2.13.4
 pydantic-settings==2.14.2
@@ -22,9 +22,12 @@ pyyaml==6.0
 # ── ML (CPU) ─────────────────────────────────────────────
 # Install torch separately: pip install torch --index-url https://download.pytorch.org/whl/cpu
 torch==2.13.0                          # CPU-only via --index-url
+torchvision==0.28.0                    # must match torch; cpu index build
 transformers==5.14.1                   # BGE-M3 + reranker backends
 open-clip-torch==3.3.0                 # CLIP ViT-B-16 dfn2b image encoder
 FlagEmbedding==1.4.0                   # BGEM3FlagModel text encoder
+accelerate==1.14.0                     # transformers lazy imports (TrainingArguments)
+sentencepiece==0.2.2                   # XLM-R tokenizer backend
 
 # ── Vector DB ────────────────────────────────────────────
-qdrant-client==1.18.0                  # embedded path mode for Tier 1
+qdrant-client==1.19.0                  # embedded path mode for Tier 1

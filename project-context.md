@@ -27,7 +27,7 @@ _Unobvious rules AI agents must follow when implementing code. NOT a general REA
 - torch-geometric 2.8.0.post1 (GNN)
 - onnxruntime-gpu 1.28.0 / onnxruntime (CPU)
 - faiss-cpu 1.14.3 (alt ANN)
-- qdrant-client 1.18.0 (server + embedded modes)
+- qdrant-client 1.19.0 (server + embedded modes; embedded index must be built and served by the SAME minor version)
 - ranx 0.3.21 (eval), pytrec-eval 0.5 (alt)
 - safetensors 0.8.0
 
