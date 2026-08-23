@@ -14,7 +14,14 @@ from api.main import create_app
 from core.config import SharedConfig
 
 
-def test_gpu_tier_health_reports_server_mode_adapters() -> None:
+def test_gpu_tier_health_reports_server_mode_adapters(monkeypatch) -> None:
+    # deterministic: don't let the startup probe depend on a live port-forward
+    from core.adapters.qdrant_ann import QdrantAnnAdapter
+
+    async def _ok(self):
+        return True
+
+    monkeypatch.setattr(QdrantAnnAdapter, "check_connection", _ok)
     app = create_app(SharedConfig(deployment_tier="k3s-gpu", api_warmup="none"))
     with TestClient(app) as client:
         resp = client.get("/health")
@@ -22,6 +29,13 @@ def test_gpu_tier_health_reports_server_mode_adapters() -> None:
         body = resp.json()
         assert body["status"] == "ok"
         assert body["tier"] == "k3s-gpu"
+        assert body["readiness"] == {  # Story 3.10 AC strings (warmup=none)
+            "ann": "qdrant_server_connected",
+            "encoder_text": "not_loaded",
+            "encoder_image": "not_loaded",
+            "reranker": "not_loaded",
+        }
+        assert body["vram_bytes"] == 0  # not measured when warmup=none
         assert body["adapters"]["ann"] == {
             "class": "QdrantAnnAdapter",
             "mode": "server",
@@ -38,10 +52,23 @@ def test_cpu_tier_health_reports_embedded_mode_adapters() -> None:
     with TestClient(app) as client:
         body = client.get("/health").json()
         assert body["tier"] == "hf-spaces-cpu"
+        assert body["readiness"]["ann"] == "qdrant_embedded"
         assert body["adapters"]["ann"]["mode"] == "embedded"
         assert body["adapters"]["encoder"]["device"] == "cpu"
         assert body["adapters"]["encoder"]["dtype"] == "fp32"
         assert body["adapters"]["reranker"]["top_k"] == 20
+
+
+def test_tier0_fails_fast_when_qdrant_unreachable() -> None:
+    """Story 3.10 AC: unreachable Qdrant in k3s-gpu -> startup fails, no
+    silent degraded serving. Dead URL; probe refuses within the timeout."""
+    cfg = SharedConfig(
+        deployment_tier="k3s-gpu", api_warmup="none", qdrant_url="http://localhost:1"
+    )
+    app = create_app(cfg)
+    with pytest.raises(RuntimeError, match="Qdrant unreachable"):
+        with TestClient(app):
+            pass
 
 
 def test_port_contract_full_stack() -> None:

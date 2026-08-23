@@ -84,3 +84,17 @@ def test_no_results(api) -> None:
         "similar": [],
         "total": 0,
     }
+
+
+def test_metrics_exposed_after_api_traffic(api) -> None:
+    """Story 3.10: amazan_api_request_seconds (route histogram) and the
+    instrumentator's per-status metrics appear on /metrics after traffic."""
+    from prometheus_client import REGISTRY
+
+    api.post("/api/v1/search", json={"query": "gloves"})
+    metrics = api.get("/metrics").text
+    assert "amazan_api_request_seconds_count" in metrics
+    count = REGISTRY.get_sample_value(
+        "amazan_api_request_seconds_count", {"route": "/api/v1/search"}
+    )
+    assert count is not None and count >= 1.0

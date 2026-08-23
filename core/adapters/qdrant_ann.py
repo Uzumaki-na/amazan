@@ -227,6 +227,18 @@ class QdrantAnnAdapter(ANNPort):
     def close(self) -> None:
         self._client.close()
 
+    async def check_connection(self) -> bool:
+        """Startup connectivity probe (Story 3.10 fail-fast).
+
+        Server mode: one real API call — raises on failure (the app then
+        logs CRITICAL and exits; Tier 0 never serves silently degraded).
+        Embedded mode: trivially healthy (local in-memory engine).
+        """
+        if self._embedded:
+            return True
+        await asyncio.to_thread(self._client.get_collections)  # raises on unreachable
+        return True
+
     # ── point lookups (Story 3.8) ────────────────────────────────────
 
     def _point_id(self, asin: str) -> str:
