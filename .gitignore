@@ -49,3 +49,7 @@ _bmad-output/
 # Stray script outputs (never commit local build logs / default-URI sqlite)
 build_index.log
 mlflow.db
+
+# Tier-1 embedded Qdrant build artifacts (built locally, COPYed into image)
+deploy/hf-spaces/embedded-index/
+deploy/hf-spaces/embedded-index.meta.json

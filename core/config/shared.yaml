@@ -12,6 +12,11 @@ deployment:
 
 qdrant:
   collection: amazan-products
+  # Tier 1 (hf-spaces-cpu): optional path to a persistent embedded-mode
+  # storage directory (built by deploy/hf-spaces/build_embedded_index.py).
+  # Empty = in-memory :memory: (tests / dataless boots). Env override:
+  # QDRANT_EMBEDDED_PATH.
+  embedded_path: ""
   vectors:
     text_dense:
       dims: 1024

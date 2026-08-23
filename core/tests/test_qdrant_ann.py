@@ -207,3 +207,71 @@ def test_build_filter_translations() -> None:
     f = _build_filter({"category_id": [1, 2], "isBestSeller": True, "stars": {"gte": 4.0}})
     assert isinstance(f, Filter)
     assert len(f.must) == 3
+
+
+# ── Tier-1 persistent path mode (deploy/hf-spaces data path) ───────────────
+
+
+@pytest.fixture()
+def path_store(tmp_path):
+    """Persistent local-mode storage directory built the way
+    deploy/hf-spaces/build_embedded_index.py builds it, then closed so the
+    adapter can take its exclusive lock."""
+    import uuid
+
+    from qdrant_client import QdrantClient
+    from qdrant_client.models import Distance, PointStruct, VectorParams
+
+    store = tmp_path / "embedded-index"
+    b = QdrantClient(path=str(store))
+    cfg = SharedConfig(deployment_tier="hf-spaces-cpu")
+    b.create_collection(
+        cfg.qdrant_collection,
+        vectors_config={
+            name: VectorParams(size=d, distance=Distance.COSINE) for name, d in DIM.items()
+        },
+    )
+    b.upload_points(
+        cfg.qdrant_collection,
+        points=[
+            PointStruct(
+                id=str(uuid.uuid5(uuid.NAMESPACE_URL, "A")),  # production keying
+                vector={name: _axis_vec(name, 0) for name in DIM},
+                payload={"asin": "A", "category_id": 1},
+            )
+        ],
+        wait=True,
+    )
+    b.close()
+    return store
+
+
+def test_path_mode_opens_serves_and_checks_healthy(path_store) -> None:
+    cfg = SharedConfig(deployment_tier="hf-spaces-cpu", qdrant_embedded_path=str(path_store))
+    a = QdrantAnnAdapter(cfg, embedded=True)
+    assert a.mode == "embedded"
+    assert asyncio.run(a.check_connection()) is True
+    hits = _search(a, top_k=1)
+    assert len(hits) == 1 and hits[0].asin == "A"
+    a.close()
+
+
+def test_path_mode_without_collection_fails_at_boot(tmp_path) -> None:
+    # A Tier-1 deployment missing its data must fail the STARTUP probe,
+    # not the first search (3.10b fail-fast contract).
+    empty = tmp_path / "dataless"
+    empty.mkdir()
+    cfg = SharedConfig(deployment_tier="hf-spaces-cpu", qdrant_embedded_path=str(empty))
+    a = QdrantAnnAdapter(cfg, embedded=True)
+    with pytest.raises(RuntimeError, match="build_embedded_index"):
+        asyncio.run(a.check_connection())
+    a.close()
+
+
+def test_config_env_overrides_yaml_embedded_path(monkeypatch) -> None:
+    # Same pydantic precedence trap as DEPLOYMENT_TIER: init kwargs outrank
+    # env vars, so create() probes QDRANT_EMBEDDED_PATH explicitly.
+    monkeypatch.delenv("QDRANT_EMBEDDED_PATH", raising=False)
+    assert SharedConfig.create().qdrant_embedded_path == ""
+    monkeypatch.setenv("QDRANT_EMBEDDED_PATH", "/data/embedded-index")
+    assert SharedConfig.create().qdrant_embedded_path == "/data/embedded-index"

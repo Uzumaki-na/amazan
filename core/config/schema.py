@@ -52,6 +52,7 @@ class SharedConfig(BaseSettings):
 
     # ── Qdrant ──────────────────────────────────────────────────
     qdrant_url: str = "http://localhost:6333"
+    qdrant_embedded_path: str = ""  # Tier 1: persistent local storage dir
 
     # ── MLflow ──────────────────────────────────────────────────
     mlflow_tracking_uri: str = "http://localhost:5000"
@@ -100,6 +101,11 @@ class SharedConfig(BaseSettings):
         env_tier = os.environ.get("DEPLOYMENT_TIER") or dotenv_values(_ENV_FILE).get(
             "DEPLOYMENT_TIER"
         )
+        # same precedence trap as the tier: init kwargs outrank env in
+        # pydantic-settings, so QDRANT_EMBEDDED_PATH needs an explicit probe
+        env_embedded = os.environ.get("QDRANT_EMBEDDED_PATH") or dotenv_values(_ENV_FILE).get(
+            "QDRANT_EMBEDDED_PATH"
+        )
 
         return cls(
             deployment_tier=env_tier or yaml_tier,
@@ -107,6 +113,7 @@ class SharedConfig(BaseSettings):
             image_encoder=raw.get("models", {}).get("image_encoder", "ViT-B-16"),
             image_pretrained=raw.get("models", {}).get("image_pretrained", "dfn2b"),
             reranker=raw.get("models", {}).get("reranker", "BAAI/bge-reranker-v2-m3"),
+            qdrant_embedded_path=env_embedded or q.get("embedded_path", ""),
             api_warmup=raw.get("api", {}).get("warmup", "all"),
             qdrant_collection=q.get("collection", "amazan-products"),
             text_dense_dims=q.get("vectors", {}).get("text_dense", {}).get("dims", 1024),

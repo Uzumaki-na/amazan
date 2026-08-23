@@ -118,12 +118,19 @@ class QdrantAnnAdapter(ANNPort):
         if embedded:
             from qdrant_client import QdrantClient
 
-            self._client = QdrantClient(location=":memory:", prefer_grpc=False)
+            self._embedded_path = config.qdrant_embedded_path or ""
+            if self._embedded_path:
+                # Tier 1 data path: persistent local-mode storage directory
+                # built by deploy/hf-spaces/build_embedded_index.py
+                self._client = QdrantClient(path=self._embedded_path, prefer_grpc=False)
+            else:
+                self._client = QdrantClient(location=":memory:", prefer_grpc=False)
         else:
             from urllib.parse import urlparse
 
             from qdrant_client import QdrantClient
 
+            self._embedded_path = ""
             # QdrantClient defaults grpc_port=6334 regardless of the URL port,
             # so a custom REST port (e.g. a second port-forward) would still
             # send gRPC to 6334. Derive it from the REST port instead using
@@ -232,11 +239,22 @@ class QdrantAnnAdapter(ANNPort):
 
         Server mode: one real API call — raises on failure (the app then
         logs CRITICAL and exits; Tier 0 never serves silently degraded).
-        Embedded mode: trivially healthy (local in-memory engine).
+        Embedded-with-path mode: verifies the collection exists — a Tier-1
+        deployment without its data directory fails at boot, not on the
+        first search. Bare :memory: (tests) is trivially healthy.
         """
-        if self._embedded:
+        if not self._embedded:
+            await asyncio.to_thread(self._client.get_collections)  # raises if unreachable
             return True
-        await asyncio.to_thread(self._client.get_collections)  # raises on unreachable
+        if self._embedded_path:
+            collections = await asyncio.to_thread(self._client.get_collections)
+            names = {c.name for c in collections.collections}
+            if self.collection not in names:
+                raise RuntimeError(
+                    f"embedded Qdrant at {self._embedded_path!r} has no collection "
+                    f"'{self.collection}' — build it with "
+                    "deploy/hf-spaces/build_embedded_index.py"
+                )
         return True
 
     # ── point lookups (Story 3.8) ────────────────────────────────────
