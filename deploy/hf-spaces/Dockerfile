@@ -29,7 +29,8 @@ RUN pip install --no-cache-dir \
     open-clip-torch==3.3.0 \
     FlagEmbedding==1.4.0 \
     accelerate==1.14.0 \
-    sentencepiece==0.2.2
+    sentencepiece==0.2.2 \
+    pillow==11.3.0
 
 # API / config deps
 RUN pip install --no-cache-dir \

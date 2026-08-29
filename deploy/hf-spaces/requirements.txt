@@ -28,6 +28,7 @@ open-clip-torch==3.3.0                 # CLIP ViT-B-16 dfn2b image encoder
 FlagEmbedding==1.4.0                   # BGEM3FlagModel text encoder
 accelerate==1.14.0                     # transformers lazy imports (TrainingArguments)
 sentencepiece==0.2.2                   # XLM-R tokenizer backend
+pillow==11.3.0                         # image decode in MultimodalEncoder (_decode_image)
 
 # ── Vector DB ────────────────────────────────────────────
 qdrant-client==1.19.0                  # embedded path mode for Tier 1
