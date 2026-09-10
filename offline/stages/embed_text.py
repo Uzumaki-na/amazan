@@ -75,7 +75,9 @@ def main() -> None:
     # (manual re-norm in fp16 arithmetic is precision-lossy, see slice test 2026-08-01).
     norms = np.linalg.norm(dense.astype(np.float32), axis=1)
     if not np.allclose(norms, 1.0, atol=1e-3):
-        raise RuntimeError(f"dense vectors not normalized: norm range {norms.min():.4f}-{norms.max():.4f}")
+        raise RuntimeError(
+            f"dense vectors not normalized: norm range {norms.min():.4f}-{norms.max():.4f}"
+        )
 
     result = df.select(["asin"]).with_columns(
         pl.Series("embedding", [v.tobytes() for v in dense], dtype=pl.Binary)

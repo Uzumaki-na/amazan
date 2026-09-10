@@ -43,25 +43,25 @@ HF_RESOLVE = (
 # top-level lives in this set, so every co-purchase among corpus products is
 # captured). Order = descending review-file size so the big ones start first.
 DOWNLOAD_ORDER = [
-    "Home_and_Kitchen",          # 31.4 GB
-    "Clothing_Shoes_and_Jewelry",# 27.8 GB
-    "Electronics",               # 22.6 GB
-    "Tools_and_Home_Improvement",# 12.8 GB
-    "Health_and_Household",      # 11.4 GB
+    "Home_and_Kitchen",  # 31.4 GB
+    "Clothing_Shoes_and_Jewelry",  # 27.8 GB
+    "Electronics",  # 22.6 GB
+    "Tools_and_Home_Improvement",  # 12.8 GB
+    "Health_and_Household",  # 11.4 GB
     "Beauty_and_Personal_Care",  # 11.0 GB
-    "Cell_Phones_and_Accessories",# 9.3 GB
-    "Sports_and_Outdoors",       # 9.3 GB
-    "Automotive",                # 8.7 GB
-    "Pet_Supplies",              # 8.4 GB
-    "Patio_Lawn_and_Garden",     # 7.7 GB
-    "Toys_and_Games",            # 7.3 GB
-    "Office_Products",           # 5.8 GB
-    "Arts_Crafts_and_Sewing",    # 3.9 GB
-    "Baby_Products",             # 2.9 GB
-    "Video_Games",               # 2.7 GB
-    "Industrial_and_Scientific", # 2.3 GB
-    "Appliances",                # 0.9 GB
-    "Gift_Cards",                # 0.05 GB
+    "Cell_Phones_and_Accessories",  # 9.3 GB
+    "Sports_and_Outdoors",  # 9.3 GB
+    "Automotive",  # 8.7 GB
+    "Pet_Supplies",  # 8.4 GB
+    "Patio_Lawn_and_Garden",  # 7.7 GB
+    "Toys_and_Games",  # 7.3 GB
+    "Office_Products",  # 5.8 GB
+    "Arts_Crafts_and_Sewing",  # 3.9 GB
+    "Baby_Products",  # 2.9 GB
+    "Video_Games",  # 2.7 GB
+    "Industrial_and_Scientific",  # 2.3 GB
+    "Appliances",  # 0.9 GB
+    "Gift_Cards",  # 0.05 GB
 ]
 
 SCHEMA = {"user_id": pl.String, "parent_asin": pl.String}
@@ -105,7 +105,9 @@ def process_category(cat: str, corpus: set[str], attempts: int = 3) -> int:
                         u = d.get("user_id")
                         if not a or a not in corpus or not u:
                             continue
-                        f.write(json.dumps({"user_id": u, "parent_asin": a}, ensure_ascii=False) + "\n")
+                        f.write(
+                            json.dumps({"user_id": u, "parent_asin": a}, ensure_ascii=False) + "\n"
+                        )
                         kept += 1
                 rc = proc.wait()
             if rc == 0:

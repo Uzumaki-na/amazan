@@ -113,12 +113,14 @@ class GNNCheckpoint(mlflow.pyfunc.PythonModel):
         import pandas as pd
 
         return pd.DataFrame(
-            [{
-                "model": REGISTRY_NAME,
-                "input_dim": self.data["config"]["input_dim"],
-                "out_dim": self.data["config"]["out_dim"],
-                "categories": ",".join(self.data["categories"]),
-            }]
+            [
+                {
+                    "model": REGISTRY_NAME,
+                    "input_dim": self.data["config"]["input_dim"],
+                    "out_dim": self.data["config"]["out_dim"],
+                    "categories": ",".join(self.data["categories"]),
+                }
+            ]
         )
 
 
@@ -202,9 +204,9 @@ def main() -> int:
             f"{len(per_cat)} cats) | mean loss={mean_loss:.4f}.",
             f"{total_nodes:,} products covered in {metrics['total_minutes']} min "
             f"total / peak VRAM {peak_vram}GB.",
-            "Per-category recall@10: " + ", ".join(
-                f"{c}={round(m['val_recall_at_10'] or 0.0, 4)}"
-                for c, m in zip(categories, per_cat)
+            "Per-category recall@10: "
+            + ", ".join(
+                f"{c}={round(m['val_recall_at_10'] or 0.0, 4)}" for c, m in zip(categories, per_cat)
             ),
         ]
         run_desc = "\n".join(description_lines)

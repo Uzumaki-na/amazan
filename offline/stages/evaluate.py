@@ -240,9 +240,7 @@ def _score_pairs_onnx(pairs: list[list[str]], batch_size: int = 50) -> list[floa
             / "onnx"
             / "reranker-int8.onnx"
         )
-        _ORT_STATE["session"] = ort.InferenceSession(
-            str(path), providers=["CPUExecutionProvider"]
-        )
+        _ORT_STATE["session"] = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
     tok, sess = _ORT_STATE["tokenizer"], _ORT_STATE["session"]
     all_scores: list[float] = []
     for i in range(0, len(pairs), batch_size):

@@ -17,8 +17,8 @@ stages:
       size: 139765814
     - path: offline/stages/category_labels.py
       hash: md5
-      md5: 4124c68b1f6aa3cf2e437b88e223d613
-      size: 15909
+      md5: 9a3f380e984577d9aec17c8c17f607d9
+      size: 16286
     outs:
     - path: Data(amazan)/taxonomy/category_labels.parquet
       hash: md5
@@ -37,8 +37,8 @@ stages:
       size: 139765814
     - path: offline/stages/normalize_features.py
       hash: md5
-      md5: 078929b237769ed6baf70204d54cb2be
-      size: 6600
+      md5: 0f4362bd4d284568b164a0f17d5019b2
+      size: 6677
     outs:
     - path: Data(amazan)/features/enriched.parquet
       hash: md5
@@ -61,8 +61,8 @@ stages:
       size: 94737502
     - path: offline/stages/embed_text.py
       hash: md5
-      md5: 2b38120f1c4cbf68291439e194460730
-      size: 3967
+      md5: 9df33b45b710805b1c43ae4e98b1bce2
+      size: 3989
     outs:
     - path: Data(amazan)/embeddings/text.parquet
       hash: md5
@@ -81,17 +81,17 @@ stages:
       size: 94737502
     - path: offline/stages/embed_images.py
       hash: md5
-      md5: 85318128f0d50cdb579f30135c3ea562
-      size: 10483
+      md5: f51c24672419822b5fe391795b4d715d
+      size: 10494
     outs:
     - path: Data(amazan)/embeddings/dead_images.log
       hash: md5
-      md5: 22323bab2e6006688b4583e50523d120
+      md5: 33272d5439d12fa2e1b51960514d8bb6
       size: 4746
     - path: Data(amazan)/embeddings/image.parquet
       hash: md5
-      md5: 140f928749eba69710e7052f6473f22c
-      size: 1281558932
+      md5: b2acff005d65589dce55c34d2bd8b11b
+      size: 1282565459
     - path: Data(amazan)/embeddings/image.schema.json
       hash: md5
       md5: 294dd49656fc52dceef2b17dee34f454
@@ -106,13 +106,13 @@ stages:
       nfiles: 20
     - path: offline/stages/bought_together_edges.py
       hash: md5
-      md5: 403e6db32929b630d2477d7d51375a2e
-      size: 7215
+      md5: bd9cff826a1ad17a6fe811ec7b722996
+      size: 7386
     outs:
     - path: Data(amazan)/graph/bought-together-edges.parquet
       hash: md5
-      md5: 6d4bca92a5704a289403d8808780c22d
-      size: 19785374
+      md5: 1a855085a0741146128360e40b267df7
+      size: 19785751
     - path: Data(amazan)/graph/bought-together.schema.json
       hash: md5
       md5: 59d386291f90ae880ad0e612101ecb9a
@@ -130,28 +130,28 @@ stages:
       size: 94737502
     - path: Data(amazan)/graph/bought-together-edges.parquet
       hash: md5
-      md5: 6d4bca92a5704a289403d8808780c22d
-      size: 19785374
+      md5: 1a855085a0741146128360e40b267df7
+      size: 19785751
     - path: Data(amazan)/taxonomy/category_labels.parquet
       hash: md5
       md5: 18305172b8e9c25c957cfed92664966e
       size: 17862
     - path: offline/stages/train_gnn.py
       hash: md5
-      md5: 9776b6e0056e3841ee52370276197e51
-      size: 16111
+      md5: a9ed4f527b9dfcb7fc8c085ebe031a4a
+      size: 16454
     outs:
     - path: Data(amazan)/graph/train-gnn.schema.json
       hash: md5
-      md5: a27186390877e8005022cc1f6d9278c0
+      md5: c2edb885d76296373b455a01e0fda2c9
       size: 2529
     - path: Data(amazan)/models/gnn-product-encoder/metrics.json
       hash: md5
-      md5: 90a8d2b2f5a09ffe4b3754c6e790c432
-      size: 11507
+      md5: eea7960dd0d8ff0e7f1f467525836b96
+      size: 11498
     - path: Data(amazan)/models/gnn-product-encoder/model.pt
       hash: md5
-      md5: b3a7053951d9bc7079c479d864feede8
+      md5: fdddd0984b2f518e19306933cc5f90f7
       size: 42396203
   embed_graph:
     cmd: .venv-ml\Scripts\python.exe -u offline/stages/train_gnn.py --embed
@@ -166,11 +166,11 @@ stages:
       size: 94737502
     - path: Data(amazan)/graph/bought-together-edges.parquet
       hash: md5
-      md5: 6d4bca92a5704a289403d8808780c22d
-      size: 19785374
+      md5: 1a855085a0741146128360e40b267df7
+      size: 19785751
     - path: Data(amazan)/models/gnn-product-encoder/model.pt
       hash: md5
-      md5: b3a7053951d9bc7079c479d864feede8
+      md5: fdddd0984b2f518e19306933cc5f90f7
       size: 42396203
     - path: Data(amazan)/taxonomy/category_labels.parquet
       hash: md5
@@ -178,13 +178,13 @@ stages:
       size: 17862
     - path: offline/stages/train_gnn.py
       hash: md5
-      md5: 9776b6e0056e3841ee52370276197e51
-      size: 16111
+      md5: a9ed4f527b9dfcb7fc8c085ebe031a4a
+      size: 16454
     outs:
     - path: Data(amazan)/embeddings/graph.parquet
       hash: md5
-      md5: b79cb58197818044caf9a49ebf2ec36b
-      size: 162431194
+      md5: 841a69b7d76e414f2f71c574f5997fd7
+      size: 162335085
     - path: Data(amazan)/embeddings/graph.schema.json
       hash: md5
       md5: 815d43c6db8dfa30b2c3068cdd07420b
@@ -194,12 +194,12 @@ stages:
     deps:
     - path: Data(amazan)/embeddings/graph.parquet
       hash: md5
-      md5: b79cb58197818044caf9a49ebf2ec36b
-      size: 162431194
+      md5: 841a69b7d76e414f2f71c574f5997fd7
+      size: 162335085
     - path: Data(amazan)/embeddings/image.parquet
       hash: md5
-      md5: 140f928749eba69710e7052f6473f22c
-      size: 1281558932
+      md5: b2acff005d65589dce55c34d2bd8b11b
+      size: 1282565459
     - path: Data(amazan)/embeddings/text.parquet
       hash: md5
       md5: a289584645c0b32ce51aa0f2e180d2bf
@@ -214,20 +214,20 @@ stages:
       size: 17862
     - path: offline/stages/build_index.py
       hash: md5
-      md5: 0ee1b3b5837c1c8eb9b39574a2f4621b
-      size: 15334
+      md5: e972f5f1f29007b394ad9c37939f7da3
+      size: 15327
     outs:
     - path: Data(amazan)/embeddings/index-build.stats.json
       hash: md5
-      md5: 67230dd1710f0737eaf43792c68f021d
-      size: 796
+      md5: 17f54c563361f712bc98057ab8147efe
+      size: 797
   evaluate:
     cmd: .venv-ml\Scripts\python.exe -u offline/stages/evaluate.py
     deps:
     - path: Data(amazan)/embeddings/graph.parquet
       hash: md5
-      md5: b79cb58197818044caf9a49ebf2ec36b
-      size: 162431194
+      md5: 841a69b7d76e414f2f71c574f5997fd7
+      size: 162335085
     - path: Data(amazan)/embeddings/text.parquet
       hash: md5
       md5: a289584645c0b32ce51aa0f2e180d2bf
@@ -238,22 +238,22 @@ stages:
       size: 94737502
     - path: Data(amazan)/graph/bought-together-edges.parquet
       hash: md5
-      md5: 6d4bca92a5704a289403d8808780c22d
-      size: 19785374
+      md5: 1a855085a0741146128360e40b267df7
+      size: 19785751
     - path: offline/stages/evaluate.py
       hash: md5
-      md5: e7f0c0faef731d3ee69b08e1a890c5d9
-      size: 21351
+      md5: fb7590db5e63756ef6c1f69524b68e3b
+      size: 23087
     outs:
     - path: Data(amazan)/eval/eval_report.md
       hash: md5
-      md5: 7adff55bd0511cdc77e9942f39da78f4
-      size: 1665
+      md5: d84488ba4138c74e33139e8bd45895f1
+      size: 1664
     - path: Data(amazan)/eval/uplift_table.json
       hash: md5
-      md5: 6fd9070fdb07d77ef868c6550d243bef
-      size: 1081
+      md5: fc2a3caec66b48d5c399f0e34b0e9785
+      size: 1079
     - path: Data(amazan)/eval/uplift_table.parquet
       hash: md5
-      md5: 17471f98f4dc1547f537d0958549f135
-      size: 3412
+      md5: 5a45ef1317b5a96b02736fa98e2d0721
+      size: 3407

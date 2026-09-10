@@ -36,8 +36,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import numpy as np
-import polars as pl
 import PIL.Image as Image
+import polars as pl
 import urllib3
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -54,7 +54,10 @@ POOL_CONNECTIONS = 200  # keep-alive conns; DNS resolves once per conn, not per 
 PROBE_WORKERS = 200
 DOWNLOAD_WORKERS = 200
 GPU_BATCH = 128  # 6GB VRAM: ViT-B/16 fp16 ~0.2GB, batch 128 still fits comfortably
-UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
+UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+    " (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
+)
 
 DEAD_LOG = OUT_DIR / "dead_images.log"
 
@@ -118,6 +121,7 @@ def _fetch_decode(url: str) -> Image.Image | None:
         return None
     try:
         from PIL import ImageFile
+
         ImageFile.MAX_IMAGE_PIXELS = None  # thumbnail; don't bomb on decode bombs
         return Image.open(io.BytesIO(data)).convert("RGB")
     except Exception:  # noqa: BLE001 — corrupt/truncated image
@@ -127,6 +131,7 @@ def _fetch_decode(url: str) -> Image.Image | None:
 def _encode_batch(model, transform, batch: list[Image.Image]) -> np.ndarray:
     """Encode a list of RGB PIL images → (len, 512) fp16 L2-normalized."""
     import torch
+
     tensors = [transform(im) for im in batch]  # open_clip transform takes PIL Image
     x = torch.stack(tensors).to("cuda", non_blocking=True).half()
     with torch.no_grad():
@@ -136,7 +141,6 @@ def _encode_batch(model, transform, batch: list[Image.Image]) -> np.ndarray:
 
 def main() -> None:
     import open_clip
-    import torch
 
     df = pl.read_parquet(FEATURES, columns=["asin", "imgUrl"])
     n = df.height
@@ -145,12 +149,17 @@ def main() -> None:
     if n == 0:
         raise RuntimeError("empty input")
 
-    print(f"probing {n:,} URLs (HEAD, {HEAD_TIMEOUT}s timeout, {PROBE_WORKERS} workers)...", flush=True)
+    print(
+        f"probing {n:,} URLs (HEAD, {HEAD_TIMEOUT}s timeout, {PROBE_WORKERS} workers)...",
+        flush=True,
+    )
     t0 = time.time()
     live_df, dead = probe_all(df)
     dt = time.time() - t0
-    print(f"  probe: {live_df.height:,} live, {len(dead):,} dead in {dt:.0f}s "
-          f"({n / max(dt, 1e-9):.0f} req/s)")
+    print(
+        f"  probe: {live_df.height:,} live, {len(dead):,} dead in {dt:.0f}s "
+        f"({n / max(dt, 1e-9):.0f} req/s)"
+    )
 
     print(f"loading {MODEL_NAME} ({PRETRAINED}) on cuda...", flush=True)
     # dfn2b pretrained config uses QuickGELU (True); open_clip's default (False)
@@ -221,18 +230,15 @@ def main() -> None:
         consumer.join()  # drain tail + finish
 
     dt = time.time() - t0
-    print(f"  embed: {len(emb):,} embedded, {len(fail_later):,} failed in {dt:.0f}s "
-          f"({len(emb) / max(dt, 1e-9):.0f} img/s)")
+    print(
+        f"  embed: {len(emb):,} embedded, {len(fail_later):,} failed in {dt:.0f}s "
+        f"({len(emb) / max(dt, 1e-9):.0f} img/s)"
+    )
 
     # Assemble in corpus order; dead/failed rows get null embedding.
     asins = df["asin"].to_list()
-    embed_list = [
-        emb[a].astype(np.float16).tobytes() if a in emb else None
-        for a in asins
-    ]
-    result = df.select(["asin"]).with_columns(
-        pl.Series("embedding", embed_list, dtype=pl.Binary)
-    )
+    embed_list = [emb[a].astype(np.float16).tobytes() if a in emb else None for a in asins]
+    result = df.select(["asin"]).with_columns(pl.Series("embedding", embed_list, dtype=pl.Binary))
 
     out_path = out_dir / "image.parquet"
     result.write_parquet(out_path)

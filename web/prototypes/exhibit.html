@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>amazan — Form & Function</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+<style>
+:root{
+  --bg:#171715; --ink:#f2f2ee; --olive:#8f8d76; --olive-dim:#6e6c58; --olive-fill:#77745e;
+  --line:rgba(255,255,255,.16); --line-soft:rgba(255,255,255,.07);
+  --f-h:'Archivo',Helvetica,Arial,sans-serif;
+  --f-m:'Space Mono',ui-monospace,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:var(--bg); color:var(--ink); font:400 12px/1.7 var(--f-m);
+  overflow:hidden; position:relative; -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+}
+::selection{background:rgba(143,141,118,.4)}
+a{color:inherit;text-decoration:none}
+button{font-family:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.mono{font-family:var(--f-m)}
+
+/* ── construction guides (behind everything) ── */
+.guides{position:fixed;inset:0;pointer-events:none;z-index:1}
+.guides .v{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed rgba(255,255,255,.055)}
+.guides .v1{left:24.5%}.guides .v2{left:71.5%}.guides .v3{left:49%;border-left-color:rgba(255,255,255,.035)}
+.guides .h{position:absolute;left:0;right:0;height:0;border-top:1px dashed rgba(255,255,255,.045)}
+.guides .h1{top:17%}
+.guides .ell{position:absolute;border:1px solid rgba(255,255,255,.05);border-radius:50%;left:50%;top:50%}
+.guides .e1{width:64vmin;height:26vmin;transform:translate(-50%,-50%) rotate(-14deg)}
+.guides .e2{width:78vmin;height:30vmin;transform:translate(-50%,-50%) rotate(21deg);border-color:rgba(255,255,255,.035)}
+
+#stage{position:fixed;inset:0;z-index:2;display:block}
+
+/* ── cluster labels (reveal) ── */
+.labels{position:fixed;inset:0;z-index:3;pointer-events:none}
+.cl-lbl{position:absolute;transform:translate(-50%,-140%);opacity:0;transition:opacity .6s ease .1s;
+  font:400 10px/1.5 var(--f-m);letter-spacing:.08em;color:var(--olive);white-space:nowrap;text-transform:uppercase}
+.cl-lbl b{color:var(--ink);font-weight:700}
+.cl-lbl .tick{display:block;width:1px;height:14px;background:rgba(255,255,255,.35);margin:4px auto 0}
+body.revealed .cl-lbl{opacity:1}
+
+/* ── tooltip ── */
+.tip{position:fixed;z-index:8;width:224px;pointer-events:none;display:none;
+  background:rgba(23,23,21,.92);border:1px solid var(--line);padding:0 0 10px;
+  opacity:0;transform:translateY(4px);transition:opacity .16s ease,transform .16s ease}
+.tip.show{opacity:1;transform:none}
+.tip img{width:100%;height:112px;object-fit:cover;display:block;filter:grayscale(.25) contrast(1.05)}
+.tip .tt{padding:9px 12px 0;font:400 11px/1.5 var(--f-m);color:var(--ink)}
+.tip .ts{padding:3px 12px 0;font:400 10px/1.5 var(--f-m);color:var(--olive)}
+
+/* ── HUD top ── */
+.hud-top{position:fixed;top:0;left:0;right:0;z-index:5;display:flex;align-items:flex-start;padding:22px 26px}
+.back{width:42px;height:42px;border:1px solid var(--line);border-radius:50%;display:grid;place-items:center;
+  transition:border-color .25s,background .25s;flex:none}
+.back:hover{border-color:rgba(255,255,255,.6);background:rgba(255,255,255,.05)}
+.back svg{width:16px;height:16px}
+.brand{margin:13px 0 0 14px;font:700 11px var(--f-m);letter-spacing:.28em;color:var(--ink)}
+.instruction{margin-left:auto;text-align:right;font:400 9.5px/1.75 var(--f-m);letter-spacing:.14em;color:var(--olive);text-transform:uppercase;padding-top:6px}
+
+/* ── left copy ── */
+.copy{position:fixed;z-index:4;left:4.5vw;top:50%;transform:translateY(-52%);max-width:min(560px,44vw)}
+.cluster-tag{font:400 10px var(--f-m);letter-spacing:.3em;color:var(--olive);margin-bottom:26px}
+.h1{font:700 clamp(54px,7.6vw,112px)/0.98 var(--f-h);letter-spacing:-.045em;color:var(--ink)}
+.h1 .line{display:block;overflow:hidden;padding:.04em 0}
+.h1 .line>span{display:block;will-change:transform}
+.lede{max-width:400px;margin-top:26px;font:400 11.5px/1.85 var(--f-m);color:var(--olive);letter-spacing:.01em}
+
+/* reveal button with corner brackets */
+.reveal-wrap{position:relative;display:inline-block;margin-top:34px}
+.reveal-wrap::before,.reveal-wrap::after,.reveal .c2::before,.reveal .c2::after{
+  content:'';position:absolute;width:9px;height:9px;border:0 solid var(--olive)}
+.reveal-wrap::before{top:-5px;left:-5px;border-top-width:1px;border-left-width:1px}
+.reveal-wrap::after{bottom:-5px;right:-5px;border-bottom-width:1px;border-right-width:1px}
+.reveal .c2::before{top:-5px;right:-5px;border-top-width:1px;border-right-width:1px}
+.reveal .c2::after{bottom:-5px;left:-5px;border-bottom-width:1px;border-left-width:1px}
+.reveal{position:relative;display:inline-flex;align-items:center;gap:10px;background:var(--olive-fill);color:#14140f;
+  font:700 10.5px var(--f-m);letter-spacing:.22em;padding:13px 24px;transition:background .25s,box-shadow .25s}
+.reveal:hover{background:#8a8770;box-shadow:0 0 24px rgba(143,141,118,.25)}
+.reveal .dot{width:5px;height:5px;border-radius:50%;background:#14140f;flex:none;transition:transform .3s}
+body.revealed .reveal .dot{transform:scale(1.6)}
+.c2{position:absolute;inset:0;pointer-events:none}
+.ghost-search{position:relative;display:inline-flex;align-items:center;gap:10px;margin-left:16px;
+  vertical-align:bottom;padding:13px 20px;border:1px solid var(--olive-dim);color:var(--olive);
+  font:700 10.5px var(--f-m);letter-spacing:.22em;transition:border-color .25s,color .25s,background .25s}
+.ghost-search svg{width:13px;height:13px}
+.ghost-search:hover{border-color:var(--olive);color:var(--ink);background:rgba(143,141,118,.08)}
+.ghost-search,.reveal-wrap{vertical-align:bottom}
+
+/* ── prev/next bottom-left ── */
+.nav-sq{position:fixed;left:4.5vw;bottom:34px;z-index:5;display:flex;gap:14px}
+.sq{position:relative;width:36px;height:36px;border:1px solid rgba(255,255,255,.4);display:grid;place-items:center;
+  transition:border-color .2s,background .2s}
+.sq::before,.sq::after{content:'';position:absolute;width:7px;height:7px;border:0 solid rgba(255,255,255,.5);transition:border-color .2s}
+.sq::before{top:-4px;left:-4px;border-top-width:1px;border-left-width:1px}
+.sq::after{bottom:-4px;right:-4px;border-bottom-width:1px;border-right-width:1px}
+.sq:hover{border-color:#fff;background:rgba(255,255,255,.06)}
+.sq:hover::before,.sq:hover::after{border-color:#fff}
+.sq svg{width:14px;height:14px}
+
+/* ── counter + thumbnails bottom-right ── */
+.counter-wrap{position:fixed;right:4vw;bottom:30px;z-index:5;text-align:right}
+.counter{font:700 clamp(56px,7.4vw,104px)/1 var(--f-h);letter-spacing:-.04em;color:var(--ink)}
+.counter .num{display:inline-block;overflow:hidden;vertical-align:bottom}
+.counter .num i{display:inline-block;font-style:normal;will-change:transform}
+.counter .slash{color:rgba(255,255,255,.55)}
+.thumbs{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
+.thumb{position:relative;width:62px;height:54px;background:#101010;border:1px solid rgba(255,255,255,.08);
+  transition:border-color .2s,transform .2s;overflow:visible}
+.thumb canvas{width:100%;height:100%;display:block}
+.thumb:hover{border-color:rgba(255,255,255,.4);transform:translateY(-2px)}
+.thumb .h{position:absolute;width:5px;height:5px;background:#fff;opacity:0;transition:opacity .2s}
+.thumb .h1{top:-3px;left:-3px}.thumb .h2{top:-3px;right:-3px}.thumb .h3{bottom:-3px;left:-3px}.thumb .h4{bottom:-3px;right:-3px}
+.thumb.sel{outline:1px solid #fff;outline-offset:4px}
+.thumb.sel .h{opacity:1}
+
+/* ── atmosphere overlays ── */
+.grain{position:fixed;inset:-100px;z-index:9;pointer-events:none;opacity:.09;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)' opacity='0.6'/%3E%3C/svg%3E");
+  animation:grain .7s steps(3) infinite}
+@keyframes grain{
+  0%{transform:translate(0,0)}33%{transform:translate(-30px,18px)}66%{transform:translate(22px,-26px)}100%{transform:translate(0,0)}
+}
+.scanlines{position:fixed;inset:0;z-index:9;pointer-events:none;opacity:.5;
+  background:repeating-linear-gradient(0deg,transparent 0 3px,rgba(0,0,0,.09) 3px 4px)}
+.vignette{position:fixed;inset:0;z-index:9;pointer-events:none;
+  background:radial-gradient(ellipse 90% 80% at 50% 46%,transparent 52%,rgba(0,0,0,.42) 100%)}
+
+/* ── entrance ── */
+.a{opacity:0}
+.ready .a{opacity:1}
+
+/* ── responsive ── */
+@media(max-width:1024px){
+  .copy{left:6vw;max-width:60vw}
+  .instruction{max-width:220px}
+}
+@media(max-width:760px){
+  body{overflow:auto}
+  .hud-top{padding:16px}
+  .instruction{display:none}
+  .brand{margin-top:11px}
+  .copy{position:relative;left:0;top:0;transform:none;max-width:none;padding:96px 20px 0}
+  .h1{font-size:clamp(44px,13vw,72px)}
+  .lede{max-width:none}
+  #stage{opacity:.55}
+  .nav-sq{left:20px;bottom:22px}
+  .counter-wrap{right:20px;bottom:22px}
+  .counter{font-size:56px}
+  .thumb{width:48px;height:42px}
+  .guides .v2{left:80%}
+}
+/* ── reduced motion ── */
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  .a{opacity:1!important}
+  .grain{animation:none}
+}
+</style>
+</head>
+<body>
+
+<div class="guides" aria-hidden="true">
+  <i class="v v1"></i><i class="v v2"></i><i class="v v3"></i><i class="h h1"></i>
+  <i class="ell e1"></i><i class="ell e2"></i>
+</div>
+
+<canvas id="stage"></canvas>
+<div class="labels" id="labels" aria-hidden="true"></div>
+
+<div class="tip" id="tip"><img alt=""><div class="tt"></div><div class="ts"></div></div>
+
+<header class="hud-top">
+  <a class="back a" href="search.html" title="Open the search index" aria-label="Open the search index">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m6-7-7 7 7 7"/></svg>
+  </a>
+  <span class="brand a">α — 1.36M</span>
+  <p class="instruction a">Let your gaze wander and linger.<br>Just hover each frame to uncover<br>what lies within.</p>
+</header>
+
+<main class="copy">
+  <p class="cluster-tag a" id="tag">03 — KIDS &amp; CLOTHING · 612 VECTORS</p>
+  <h1 class="h1 a" id="h1">
+    <span class="line"><span>Form &amp;</span></span>
+    <span class="line"><span>Function</span></span>
+  </h1>
+  <p class="lede a" id="lede">Every frame holds a piece of an unfolding story — surfaces, forms, and gestures caught in quiet. Wander through the arrangements with silent observation.</p>
+  <div class="reveal-wrap a"><button class="reveal" id="reveal"><span class="c2" aria-hidden="true"></span><i class="dot"></i><span id="revealTxt">REVEAL HIDDEN</span></button></div>
+  <a class="ghost-search a" href="search.html">SEARCH THE INDEX
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+  </a>
+</main>
+
+<div class="nav-sq">
+  <button class="sq" id="prev" aria-label="Previous frame">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m6-7-7 7 7 7"/></svg>
+  </button>
+  <button class="sq" id="next" aria-label="Next frame">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-7 7 7-7 7"/></svg>
+  </button>
+</div>
+
+<div class="counter-wrap">
+  <div class="counter a" aria-live="polite"><span class="num"><i id="num">03</i></span><span class="slash">/</span>04</div>
+  <div class="thumbs" id="thumbs"></div>
+</div>
+
+<div class="grain" aria-hidden="true"></div>
+<div class="scanlines" aria-hidden="true"></div>
+<div class="vignette" aria-hidden="true"></div>
+
+<script>
+(function(){
+'use strict';
+/* ═══ data — the four frames are the four clusters of the fused space ═══ */
+const SLIDES=[
+ {key:'watches', no:'01', title:['Signal &','Noise'], tag:'01 — WATCHES & ELECTRONICS', count:712, hue:'#a78bfa', hex:0xa78bfa,
+  lede:'Every query pulls order out of 1.36 million — dense retrieval crossed with co-purchase signal, caught in transit. Wander the arrangement with silent observation.',
+  dir:[-1,.35,-.2]},
+ {key:'footwear', no:'02', title:['Mass &','Void'], tag:'02 — FOOTWEAR', count:488, hue:'#60a5fa', hex:0x60a5fa,
+  lede:'Dense soles and all-weather shells; each point a product, each product a vector. Pass over the mass to uncover what lies within.',
+  dir:[.9,-.3,.55]},
+ {key:'kids', no:'03', title:['Form &','Function'], tag:'03 — KIDS & CLOTHING', count:612, hue:'#f59e0b', hex:0xf59e0b,
+  lede:'Every frame holds a piece of an unfolding story — surfaces, forms, and gestures caught in quiet. Wander through the arrangements with silent observation.',
+  dir:[.15,.85,.5]},
+ {key:'home', no:'04', title:['Light &','Matter'], tag:'04 — HOME & COMFORT', count:548, hue:'#22c55e', hex:0x22c55e,
+  lede:'The soft end of the catalog — fleece, fluff, and fiber. Vectors settle here like sediment. Linger, and the space opens.',
+  dir:[-.4,-.8,.45]},
+];
+const PRODUCTS={
+ watches:[["Mens Luxury Wrist Watch Luminous Chronograph Quartz","https://m.media-amazon.com/images/I/616enUO-lfL._AC_UL320_.jpg",39.99,4.6],
+          ["Top Wax Leather Watch Band 18-24mm Quick Release","https://m.media-amazon.com/images/I/7163yJsC19L._AC_UL320_.jpg",10.98,4.2],
+          ["Women's Cruise Quartz Steel White Watch","https://m.media-amazon.com/images/I/61vw+P-xxXL._AC_UL320_.jpg",124.00,4.1],
+          ["Gents Stainless Steel Watch Band 17-22mm","https://m.media-amazon.com/images/I/71-lwB5f9FL._AC_UL320_.jpg",19.89,3.0]],
+ footwear:[["Unisex-Child Snow Boots Hook & Loop All-Weather","https://m.media-amazon.com/images/I/71Uw6GFj2WL._AC_UL320_.jpg",43.00,4.7],
+           ["Women's Go Walk Flex Lucy Slip-On Sneaker","https://m.media-amazon.com/images/I/71GZZU9avdL._AC_UL320_.jpg",40.49,4.6]],
+ kids:[["Girls' Daisy Beach Sport 1-Piece Swimsuit","https://m.media-amazon.com/images/I/61IL9QIO8IL._MCnd_AC_UL320_.jpg",18.30,4.5],
+       ["Hogwarts Hedwig Owl 2 Pack Graphic T-Shirts","https://m.media-amazon.com/images/I/71BhsjyHa4L._AC_UL320_.jpg",17.99,4.7],
+       ["Summer Princess Party Dress Ruffle Sleeveless","https://m.media-amazon.com/images/I/81q8DPYAVJL._MCnd_AC_UL320_.jpg",39.99,4.0],
+       ["T-Shirt and French Terry Shorts Outfit Set","https://m.media-amazon.com/images/I/81q-2VEXxbL._AC_UL320_.jpg",20.09,4.7]],
+ home:[["Fleece Footed Pajamas Sleeper Toddler Christmas","https://m.media-amazon.com/images/I/81zhEBsw0WL._AC_UL320_.jpg",24.99,4.5]],
+};
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $=s=>document.querySelector(s);
+let cur=2; // 03/04 — matching the reference frame
+
+/* ═══ entrance ═══ */
+const HAS_G=typeof gsap!=='undefined';
+gsap&&gsap.set('.a',{opacity:0,y:14});
+addEventListener('load',()=>{
+  if(!HAS_G){document.querySelectorAll('.a').forEach(el=>el.style.opacity=1);return}
+  gsap.timeline({defaults:{ease:'expo.out'}})
+    .to('.a',{opacity:1,y:0,duration:1.1,stagger:.07,delay:.1});
+});
+if(RM){HAS_G?gsap.set('.a',{opacity:1,y:0}):document.querySelectorAll('.a').forEach(el=>el.style.opacity=1)}
+
+/* ═══ thumbnails — tiny canvas renders of each cluster ═══ */
+const thumbsEl=$('#thumbs');
+SLIDES.forEach((s,i)=>{
+  const b=document.createElement('button');
+  b.className='thumb'+(i===cur?' sel':'');b.setAttribute('aria-label',`Frame ${s.no} — ${s.tag}`);
+  const c=document.createElement('canvas');c.width=124;c.height=108;b.appendChild(c);
+  for(let h=1;h<=4;h++){const k=document.createElement('i');k.className='h h'+h;b.appendChild(k)}
+  b.onclick=()=>i!==cur&&goTo(i);
+  b.onmouseenter=()=>{preview=i;setPreview(i)}; b.onmouseleave=()=>{preview=null;setPreview(null)};
+  thumbsEl.appendChild(b);s.thumb=b;s.tcv=c;
+  // draw blob
+  const g=c.getContext('2d');
+  g.fillStyle='#101010';g.fillRect(0,0,124,108);
+  const cx=62,cy=54;
+  for(let n=0;n<170;n++){
+    const a=Math.random()*Math.PI*2,r=(Math.random()**.6)*34+6;
+    const x=cx+Math.cos(a)*r*1.15,y=cy+Math.sin(a)*r*.85;
+    const w=Math.random();
+    g.fillStyle=w<.55?'rgba(235,235,230,'+(0.35+Math.random()*.5)+')':hexA(s.hue,.35+Math.random()*.55);
+    g.fillRect(x,y,w<.2?2.2:1.4,w<.2?2.2:1.4);
+  }
+  g.strokeStyle='rgba(255,255,255,.14)';g.lineWidth=1;
+  g.beginPath();g.ellipse(cx,cy,46,20,-.4,0,7);g.stroke();
+});
+function hexA(h,a){const n=parseInt(h.slice(1),16);return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`}
+
+/* ═══ text + counter choreography ═══ */
+const h1=$('#h1'),lede=$('#lede'),tag=$('#tag'),num=$('#num');
+function setContent(i){
+  const s=SLIDES[i];
+  tag.textContent=`${s.tag} · ${s.count} VECTORS`;
+  h1.children[0].firstElementChild.textContent=s.title[0];
+  h1.children[1].firstElementChild.textContent=s.title[1];
+  lede.textContent=s.lede;
+  num.textContent=s.no;
+  document.title=`amazan — ${s.title.join(' ')}`;
+}
+let flyCluster=()=>{};
+let setPreview=()=>{};
+function goTo(i,dir){
+  dir=dir||(i>cur?1:-1);
+  const s=SLIDES[i];
+  SLIDES[cur].thumb.classList.remove('sel');
+  s.thumb.classList.add('sel');
+  cur=i;
+  if(!HAS_G||RM){setContent(i);flyCluster(i);return}
+  const lines=[...h1.querySelectorAll('.line>span')];
+  gsap.timeline()
+    .to(lines,{yPercent:-115,duration:.34,ease:'power3.in',stagger:.05})
+    .to([lede,tag],{autoAlpha:0,y:-8,duration:.28,ease:'power2.in'},0)
+    .add(()=>{setContent(i);flyCluster(i)})
+    .fromTo(lines,{yPercent:115},{yPercent:0,duration:.6,ease:'expo.out',stagger:.06})
+    .fromTo([lede,tag],{autoAlpha:0,y:10},{autoAlpha:1,y:0,duration:.5,ease:'power2.out'},'-=.4');
+  // counter roll
+  gsap.timeline()
+    .to(num,{yPercent:-110,duration:.28,ease:'power3.in'})
+    .add(()=>{num.textContent=s.no})
+    .fromTo(num,{yPercent:110},{yPercent:0,duration:.45,ease:'expo.out'});
+}
+$('#prev').onclick=()=>goTo((cur+3)%4,-1);
+$('#next').onclick=()=>goTo((cur+1)%4,1);
+addEventListener('keydown',e=>{
+  if(e.key==='ArrowLeft')$('#prev').click();
+  if(e.key==='ArrowRight')$('#next').click();
+  if(e.key==='r'||e.key==='R')$('#reveal').click();
+});
+
+/* reveal toggle */
+$('#reveal').onclick=()=>{
+  const on=document.body.classList.toggle('revealed');
+  $('#revealTxt').textContent=on?'HIDE STRUCTURE':'REVEAL HIDDEN';
+  if(X)X.setReveal(on);
+};
+
+/* ═══ tooltip ═══ */
+const tip=$('#tip');
+let preview=null; // hovered thumbnail index, null when not hovering
+
+/* ════════════════════════════════════════════════════════════════
+   three.js — procedural embedding-space sculpture (lazy)
+   ════════════════════════════════════════════════════════════════ */
+let X=null;
+const stage=$('#stage');
+async function boot(){
+  let THREE;
+  try{THREE=await import('https://unpkg.com/three@0.160.0/build/three.module.js')}
+  catch(e){$('#lede').textContent='3-D engine failed to load — check your connection and reload.';return}
+  build(THREE);
+}
+
+function build(THREE){
+  const renderer=new THREE.WebGLRenderer({canvas:stage,antialias:true,alpha:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
+  const scene=new THREE.Scene();
+  const cam=new THREE.PerspectiveCamera(40,1,.1,200);
+  cam.position.set(0,0,26);
+
+  /* sculpture group — offset right of center like the reference */
+  const G=new THREE.Group();G.position.set(4.2,.4,0);scene.add(G);
+
+  /* main point cloud: noisy sphere with 4 cluster lobes */
+  const N=9000;
+  const pos=new Float32Array(N*3),col=new Float32Array(N*3),base=new Float32Array(N*3);
+  const clOf=new Uint8Array(N);
+  const dirs=SLIDES.map(s=>{const v=new THREE.Vector3(...s.dir).normalize();return v});
+  const tmp=new THREE.Vector3();
+  for(let i=0;i<N;i++){
+    // fibonacci-ish sphere with jitter
+    const u=Math.random()*2-1,ph=Math.random()*Math.PI*2,r0=5.6+ (Math.random()**3)*1.4;
+    const s0=Math.sqrt(1-u*u);
+    tmp.set(s0*Math.cos(ph),u,s0*Math.sin(ph)).multiplyScalar(r0);
+    // noise displacement — stone roughness
+    const n=Math.sin(tmp.x*1.7)*Math.sin(tmp.y*2.3)*Math.sin(tmp.z*1.9);
+    tmp.multiplyScalar(1+.09*n);
+    // pull toward a cluster lobe
+    const ci=i%4;
+    tmp.lerp(dirs[ci].clone().multiplyScalar(6.4),.22+.10*Math.random());
+    pos.set([tmp.x,tmp.y,tmp.z],i*3);
+    const b=.55+.45*Math.random();
+    base.set([b,b*.995,b*.97],i*3);
+    clOf[i]=ci;
+  }
+  col.set(base);
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  geo.setAttribute('color',new THREE.BufferAttribute(col,3));
+  const mat=new THREE.PointsMaterial({size:.055,vertexColors:true,transparent:true,opacity:.95,depthWrite:false,sizeAttenuation:true});
+  const pts=new THREE.Points(geo,mat);G.add(pts);
+
+  /* RGB split copies — visible only during glitch bursts */
+  const rgbMats=[],rgbPts=[];
+  [[0xff3b30,1],[0x30ff6a,-1],[0x3b9fff,.6]].forEach(([c])=>{
+    const m=new THREE.PointsMaterial({size:.05,map:null,vertexColors:false,color:c,transparent:true,opacity:0,
+      depthWrite:false,blending:THREE.AdditiveBlending,sizeAttenuation:true});
+    const p=new THREE.Points(geo,m);p.visible=false;G.add(p);rgbMats.push(m);rgbPts.push(p);
+  });
+
+  /* glitch shards — colored fragments orbiting the rim */
+  const SN=240,sp=new Float32Array(SN*3),sc=new Float32Array(SN*3),ss=new Float32Array(SN);
+  const palette=[0xffffff,0xff4d4d,0x4dff88,0x4da6ff,0xff4dc4,0xf5f2e8];
+  const c=new THREE.Color();
+  for(let i=0;i<SN;i++){
+    const u=Math.random()*2-1,ph=Math.random()*Math.PI*2,r=6.2+Math.random()*3.2;
+    const s0=Math.sqrt(1-u*u);
+    sp.set([s0*Math.cos(ph)*r,u*r,s0*Math.sin(ph)*r],i*3);
+    c.setHex(palette[Math.floor(Math.random()*palette.length)]);
+    sc.set([c.r,c.g,c.b],i*3);
+    ss[i]=.04+Math.random()**2*.2;
+  }
+  const sgeo=new THREE.BufferGeometry();
+  sgeo.setAttribute('position',new THREE.BufferAttribute(sp,3));
+  sgeo.setAttribute('color',new THREE.BufferAttribute(sc,3));
+  const smat=new THREE.PointsMaterial({size:.09,vertexColors:true,transparent:true,opacity:.0,depthWrite:false,blending:THREE.AdditiveBlending,sizeAttenuation:true});
+  const shards=new THREE.Points(sgeo,smat);G.add(shards);
+
+  /* orbital ellipses */
+  const orbits=[];
+  const mkOrbit=(rx,rz,tiltX,tiltZ,op,dashed)=>{
+    const pts2=[];
+    for(let a=0;a<=128;a++){const t=a/128*Math.PI*2;pts2.push(new THREE.Vector3(Math.cos(t)*rx,0,Math.sin(t)*rz))}
+    const g2=new THREE.BufferGeometry().setFromPoints(pts2);
+    const m2=dashed
+      ?new THREE.LineDashedMaterial({color:0xffffff,transparent:true,opacity:op,dashSize:.5,gapSize:.7})
+      :new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:op});
+    const l=new THREE.Line(g2,m2);
+    if(dashed)l.computeLineDistances();
+    l.rotation.set(tiltX,0,tiltZ);
+    G.add(l);orbits.push({l,sp:.0006+Math.random()*.0008,ax:Math.random()<.5?'x':'z'});
+    return l;
+  };
+  mkOrbit(8.6,10.4,1.25,.18,.32,false);
+  mkOrbit(9.6,8.2,-1.05,-.4,.26,false);
+  mkOrbit(10.6,11.2,.35,1.15,.18,true);
+
+  /* reveal extras: centroid rings + connector segments */
+  const ringMat=new THREE.PointsMaterial({size:.28,transparent:true,opacity:0,depthWrite:false,sizeAttenuation:true});
+  const ringPos=new Float32Array(4*3);
+  dirs.forEach((d,i)=>ringPos.set([d.x*7.2,d.y*7.2,d.z*7.2],i*3));
+  const ringGeo=new THREE.BufferGeometry();ringGeo.setAttribute('position',new THREE.BufferAttribute(ringPos,3));
+  const rings=new THREE.Points(ringGeo,ringMat);G.add(rings);
+
+  const segPos=[];
+  dirs.forEach((d,ci)=>{
+    for(let k=0;k<26;k++){
+      const idx=(ci*37+k*173)%N;
+      if(clOf[idx]!==ci)continue;
+      segPos.push(d.x*7.2,d.y*7.2,d.z*7.2,pos[idx*3],pos[idx*3+1],pos[idx*3+2]);
+    }
+  });
+  const segGeo=new THREE.BufferGeometry();
+  segGeo.setAttribute('position',new THREE.Float32BufferAttribute(segPos,3));
+  const segMat=new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:0,depthWrite:false});
+  const segs=new THREE.LineSegments(segGeo,segMat);G.add(segs);
+
+  /* marker points at product hearts (raycast targets) */
+  const mPos=[],mMeta=[];
+  Object.entries(PRODUCTS).forEach(([key,list])=>{
+    const ci=SLIDES.findIndex(s=>s.key===key);
+    list.forEach((p,i)=>{
+      const d=dirs[ci];
+      const off=new THREE.Vector3((i-1.5)*.9,(i%2?.7:-.5),.3*i);
+      const v=d.clone().multiplyScalar(6.2).add(off);
+      mPos.push(v.x,v.y,v.z);mMeta.push({p,cl:ci});
+    });
+  });
+  const mGeo=new THREE.BufferGeometry();
+  mGeo.setAttribute('position',new THREE.Float32BufferAttribute(mPos,3));
+  const mMat=new THREE.PointsMaterial({size:.16,color:0xffffff,transparent:true,opacity:.9,depthWrite:false,sizeAttenuation:true});
+  const markers=new THREE.Points(mGeo,mMat);G.add(markers);
+
+  /* cluster labels (HTML, revealed) */
+  const labelsEl=$('#labels');
+  const lbls=SLIDES.map(s=>{
+    const d=document.createElement('div');d.className='cl-lbl';
+    d.innerHTML=`<b>${s.tag.split(' — ')[1]}</b> · ${s.count} vec<span class="tick"></span>`;
+    labelsEl.appendChild(d);
+    return{el:d,v:new THREE.Vector3(...s.dir).normalize().multiplyScalar(8.2)};
+  });
+
+  /* state */
+  const st={burst:0,burstT:0,nextBurst:1.6,rotY:0,tgtY:0,px:0,py:0,tpx:0,tpy:0,revealed:false,active:cur};
+  flyCluster=function(i){
+    st.active=i;
+    const d=dirs[i];
+    st.tgtY=Math.atan2(d.x,d.z)+Math.PI; // bring cluster to front
+  };
+  flyCluster(cur);st.rotY=st.tgtY;
+  setPreview=function(i){st.active=i==null?cur:i};
+  X={setReveal:function(on){st.revealed=on},setPreview};
+
+  /* resize */
+  function size(){
+    const w=innerWidth,h=innerHeight;
+    renderer.setSize(w,h,false);
+    cam.aspect=w/h;cam.updateProjectionMatrix();
+  }
+  addEventListener('resize',size);size();
+
+  /* hover raycast on markers */
+  const ray=new THREE.Raycaster();ray.params.Points.threshold=.5;
+  const mNDC=new THREE.Vector2(-9,-9);
+  let hoverIdx=-1;
+  addEventListener('pointermove',e=>{
+    st.tpx=e.clientX/innerWidth*2-1;st.tpy=e.clientY/innerHeight*2-1;
+    mNDC.set(st.tpx,-st.tpy);
+    ray.setFromCamera(mNDC,cam);
+    const hits=ray.intersectObject(markers);
+    if(hits.length){
+      hoverIdx=hits[0].index;const m=mMeta[hoverIdx];
+      tip.querySelector('img').src=m.p[1];
+      tip.querySelector('.tt').textContent=m.p[0];
+      tip.querySelector('.ts').textContent=`$${m.p[2].toFixed(2)} · ★ ${m.p[3].toFixed(1)} · fused match`;
+      tip.style.left=Math.min(e.clientX+18,innerWidth-240)+'px';
+      tip.style.top=Math.max(e.clientY-140,14)+'px';
+      tip.classList.add('show');stage.style.cursor='pointer';
+      st.burst=Math.max(st.burst,.5);
+    }else{tip.classList.remove('show');stage.style.cursor='';hoverIdx=-1}
+  },{passive:true});
+  addEventListener('pointerleave',()=>tip.classList.remove('show'));
+
+  /* loop */
+  const clock=new THREE.Clock();
+  let raf=null;
+  function loop(){
+    raf=requestAnimationFrame(loop);
+    if(document.hidden)return;
+    const dt=Math.min(clock.getDelta(),.05),t=clock.elapsedTime;
+
+    /* bursts */
+    st.nextBurst-=dt;
+    if(st.nextBurst<=0){st.burst=.4+Math.random()*.4;st.nextBurst=1.8+Math.random()*2.6}
+    st.burst=Math.max(0,st.burst-dt*1.8);
+    const b=st.burst;
+    rgbPts.forEach((p,i)=>{
+      p.visible=b>.02;
+      rgbMats[i].opacity=b*.5;
+      const o=.05+.09*b;
+      p.position.set(Math.sin(t*37+i*2.1)*o,Math.cos(t*41+i*1.7)*o,Math.sin(t*29+i)*o*.5);
+    });
+    smat.opacity=b*.85+ (hoverIdx>=0?.25:0) + .04*Math.sin(t*13);
+
+    /* rotation: slow spin + cluster facing + parallax */
+    st.rotY+= (RM?0:.0016);
+    const k=1-Math.pow(.0018,dt); // smooth approach
+    let d=st.tgtY-st.rotY;while(d>Math.PI)d-=Math.PI*2;while(d<-Math.PI)d+=Math.PI*2;
+    st.rotY+=d*k*.9;
+    st.px+=(st.tpx-st.px)*.04;st.py+=(st.tpy-st.py)*.04;
+    G.rotation.y=st.rotY+st.px*.12;
+    G.rotation.x=st.py*.08;
+    G.position.y=.4+Math.sin(t*.5)*.28;
+    G.position.x=4.2+st.px*.5;
+
+    /* cluster emphasis: active cluster brightens */
+    const em=st.active;
+    for(let i=0;i<N;i++){
+      const target=clOf[i]===em?1:.28;
+      const cur0=col[i*3]/ (base[i*3]||1);
+      const nv=cur0+(target-cur0)*.08;
+      col[i*3]=base[i*3]*nv;col[i*3+1]=base[i*3+1]*nv;col[i*3+2]=base[i*3+2]*nv;
+    }
+    geo.attributes.color.needsUpdate=true;
+
+    /* orbits drift */
+    orbits.forEach(o=>{o.l.rotation[o.ax]+=o.sp*(RM?0:1)*(1+b*2)});
+
+    /* reveal extras */
+    const rt=st.revealed?1:0;
+    ringMat.opacity+=(rt*.9-ringMat.opacity)*.08;
+    segMat.opacity+=(rt*.14-segMat.opacity)*.08;
+    if(st.revealed){
+      lbls.forEach(L=>{
+        const v=L.v.clone().applyMatrix4(G.matrixWorld).project(cam);
+        L.el.style.left=(v.x+1)/2*innerWidth+'px';
+        L.el.style.top=(-v.y+1)/2*innerHeight+'px';
+      });
+    }
+
+    renderer.render(scene,cam);
+  }
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!raf)loop()});
+  loop();
+  X={setReveal};
+  if(document.body.classList.contains('revealed'))setReveal(true);
+}
+boot();
+
+/* init content */
+setContent(cur);
+})();
+</script>
+</body>
+</html>

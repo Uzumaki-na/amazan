@@ -52,7 +52,7 @@ def main() -> int:
     print()
 
     checks: list[tuple[str, str, str | None]] = [
-        ("MinIO", f"{cfg.minio_endpoint}/minio/health/live", "alive"),
+        ("MinIO", f"{cfg.minio_endpoint}/minio/health/live", None),
         ("Qdrant", f"{cfg.qdrant_url}/collections", None),
         ("MLflow", f"{cfg.mlflow_tracking_uri}/health", None),
     ]

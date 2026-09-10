@@ -1,7 +1,7 @@
 ---
 project_name: 'amazan'
 user_name: 'Kami'
-date: '2026-07-30'
+date: '2026-09-06'
 sections_completed: ['technology_stack', 'critical_rules']
 existing_patterns_found: 24
 ---
@@ -12,13 +12,14 @@ _Unobvious rules AI agents must follow when implementing code. NOT a general REA
 
 ## Technology Stack & Versions
 
-### Backend (Python 3.12, uv workspace)
-- **API**: FastAPI 0.140.13, uvicorn 0.51.0, httpx 0.28.1
+### Backend (Python 3.12 ML / 3.14 light — TWO venvs, never mix)
+- **Light `.venv/`** (`uv run`): core (pydantic/pyyaml) + api (FastAPI/httpx) + offline control plane (polars) + ruff + dvc. Only `core/tests/test_registry.py` passes here.
+- **ML `.venv-ml/`** (explicit `.venv-ml\Scripts\python.exe`, Python 3.12 + CUDA): torch, transformers, FlagEmbedding, open-clip, torch-geometric, onnxruntime-gpu, qdrant-client, ranx, mlflow. API server + all other tests + ML DVC stages run here.
+- **API**: FastAPI 0.140.13, uvicorn 0.51.0, httpx 0.28.1 — `api/main.py` (lifespan: ANN probe → warmup → VRAM gauge), `api/deps.py` (port DI), `api/schemas.py` (Search/Similar/Explain models), `api/metrics.py` (`amazan_vram_bytes`, `amazan_api_request_seconds`), `api/routers/{search,similar,explain}.py`
 - **Validation**: pydantic 2.13.4, pydantic-settings 2.14.2
 - **Data**: polars 1.43.1 (NO pandas — import polars as pl, never pd)
 - **Observability**: prometheus-fastapi-instrumentator 8.1.0
-- **CLI**: typer 0.27.0
-- **Testing**: pytest 9.1.1, ruff 0.16.0
+- **Testing**: pytest 9.1.1, ruff 0.16.0 — `uv run pytest core/tests/test_registry.py`; `.venv-ml\Scripts\python.exe -m pytest core/tests api/tests -q` (api/tests skip without ML env by design)
 
 ### ML / Encoders / Eval
 - torch 2.13.0, transformers 5.14.1
@@ -32,14 +33,15 @@ _Unobvious rules AI agents must follow when implementing code. NOT a general REA
 - safetensors 0.8.0
 
 ### MLOps / Data / Infra
-- mlflow 3.14.0 (tracking + registry + artifacts), dvc 3.67.1
+- mlflow 3.14.0 (tracking + registry + artifacts), dvc 3.67.1 — **9 DVC stages** in `dvc.yaml`: category_labels → normalize_features → embed_text / embed_images → bought_together_edges → train_gnn → embed_graph (`train_gnn.py --embed`) → build_index → evaluate. One-shots (not in repro): `acquire_reviews.py`, 72GB meta download, `register_gnn.py`, `export_onnx.py`.
 - s3fs, minio client 7.2.20, boto3 1.43.58
 - psycopg 3.3.4, sqlalchemy 2.0.51
-- kfp 2.17.0, kubeflow-katib 0.19.0, kserve 0.19.0
-- **k3s v1.36.2+k3s1, Helm v4.2.3**
+- kfp 2.17.0, kubeflow-katib 0.19.0, kserve 0.19.0 — **deferred (Epic 1.6 in-progress)**; DAG runs on DVC today
+- **Minikube 1.38.1+ (Docker driver, `--gpus nvidia`) + Helm v4.2.3** — NOT k3s (project-context previously said k3s; actual runbook/README/deploy target is minikube). Tier names `k3s-gpu`/`cpu` are legacy labels for GPU-server vs CPU-embedded modes.
 
-### Frontend (web/)
-- Vite 8.1.5, React 19.2.8, Tailwind 4.3.3
+### Frontend (web/ — Epic 4/5 BACKLOG, no React app yet)
+- **Today: static HTML prototypes only** in `web/prototypes/` (`amazan.html`, `search.html`, `A_constellation.html`, `B_instrument.html`, `C_depth.html`, `exhibit.html`). No Vite/React/Tailwind scaffold exists.
+- Target stack when Epic 4 starts: Vite 8.1.5, React 19.2.8, Tailwind 4.3.3
 - framer-motion 12.43.0, gsap 3.15.0 (optional)
 - **shadcn/ui components on Tailwind 4.3** (locked; every component ships as owned file)
 - Constellation vignette: **native Canvas-2D, NOT three.js** (~5KB, no library)
@@ -63,10 +65,11 @@ _Unobvious rules AI agents must follow when implementing code. NOT a general REA
 
 ### Code conventions
 - **No pandas** — use polars (`import polars as pl`)
-- **Source tree**: `api/ offline/ core/ charts/ deploy/ web/`
+- **Source tree**: `api/ offline/ core/ deploy/ web/ Data(amazan)/`
+- **Two venvs**: light `.venv` via `uv run` (lint, DVC control plane, registry tests, verify_env); ML `.venv-ml` via explicit path (API, ML stages, all other tests). `uv run pytest` on the whole repo fails by design (api skips on missing qdrant_client, offline eval needs numpy).
 - **No loose image files** — stream-decode at ingest, discard bytes, persist only embedding tensor + hot-linked imgUrl
 - **Type hints required** on all public functions. pydantic for config schemas.
-- **Stop using bare `python` on Windows** — use `uv run python`
+- **Stop using bare `python` on Windows** — use `uv run python` (light) or `.venv-ml\Scripts\python.exe` (ML)
 
 ### UX / Frontend rules
 - shadcn/ui components are owned files, not re-exported — each component is a separate file in components/
@@ -77,11 +80,11 @@ _Unobvious rules AI agents must follow when implementing code. NOT a general REA
 - Text: primary #fafafa, secondary #a1a1aa
 
 ### Infrastructure
-- All dev infra = k3s + Helm; docker-compose dropped (AD-6)
-- Offline DAG = KFP (Kubeflow Pipelines); DVC = data/versioning; MLflow = metrics+registry
+- All dev infra = Minikube + Helm (runbook `deploy/runbook.md` steps 1-10); docker-compose dropped (AD-6)
+- Offline DAG = DVC today (KFP deferred with Epic 1.6); DVC = data/versioning; MLflow = metrics+registry
 - MinIO buckets: s3://amazan-artifacts/ (embeddings/models), s3://amazan-mlflow/, s3://amazan-data/ (DVC remote)
-- Prometheus + Grafana on k3s for p95 latency + RAM/VRAM dashboards
-- Human-in-the-loop (AD-14): agent codes infra-as-code, delivers runbooks for steps it cannot self-run (k3s install, helm install, .env config). Never assume infra is running.
+- Prometheus + Grafana on Minikube for p95 latency + RAM/VRAM dashboards
+- Human-in-the-loop (AD-14): agent codes infra-as-code, delivers runbooks for steps it cannot self-run (minikube install, helm install, .env config). Never assume infra is running.
 
 ### Model / evaluation rules
 - Encoders stay HF safetensors; GNN = torch.save(state_dict) + PyG class

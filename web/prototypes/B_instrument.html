@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>amazan — instrument</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* ── identity: clinical light, chroma-0 neutral, one accent ─────── */
+:root{
+  --bg:#fbfbfc; --bg-2:#f4f4f5; --card:#ffffff;
+  --line:#e6e6e9; --line-2:#d9d9de;
+  --ink:#131316; --ink-2:#52525b; --ink-3:#9d9da6;
+  --accent:#7c3aed; --accent-hi:#8b5cf6; --accent-soft:rgba(124,58,237,.08);
+  --blue:#4f46e5; --green:#16a34a; --amber:#d97706; --err:#dc2626;
+  --f-d:'Space Grotesk',system-ui,sans-serif;
+  --f-m:'JetBrains Mono',ui-monospace,monospace;
+  --ease-out:cubic-bezier(.23,1,.32,1);
+  --ease-swift:cubic-bezier(.32,.72,0,1);
+  --z-sticky:20; --z-tooltip:50;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--ink);
+  font:400 15px/1.6 var(--f-d);
+  -webkit-font-smoothing:antialiased;
+}
+::selection{background:rgba(124,58,237,.16)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+input{font:inherit;color:inherit}
+kbd{font:500 10.5px var(--f-m);border:1px solid var(--line-2);border-bottom-width:2px;border-radius:4px;padding:1px 5px;color:var(--ink-2);background:#fff}
+
+/* ── shell: editorial split ──────────────────────────────────────── */
+.shell{display:grid; grid-template-columns:236px 1fr; min-height:100dvh; max-width:1440px; margin:0 auto}
+.rail{
+  border-right:1px solid var(--line); padding:28px 22px;
+  position:sticky; top:0; height:100dvh;
+  display:flex; flex-direction:column; gap:0;
+}
+.logo{font-weight:700; font-size:17px; letter-spacing:-.02em}
+.logo b{color:var(--accent-hi); font-weight:700}
+.rail .ver{font:400 10.5px var(--f-m); color:var(--ink-3); margin-top:4px}
+
+.method{margin-top:44px; display:flex; flex-direction:column; gap:18px}
+.method .m{display:flex; flex-direction:column; gap:3px}
+.method .k{font:500 10.5px var(--f-m); letter-spacing:.06em; text-transform:uppercase; color:var(--ink-3)}
+.method .v{font:500 12.5px var(--f-m); color:var(--ink-2)}
+.method .v b{color:var(--ink); font-weight:600}
+.rail .foot{margin-top:auto; font-size:11px; color:var(--ink-3); line-height:1.6}
+
+/* ── main column ─────────────────────────────────────────────────── */
+main{padding:0 48px 80px; min-width:0}
+.head{padding:64px 0 0; max-width:60ch}
+.head h1{
+  font-size:clamp(26px,3.2vw,36px); font-weight:600; letter-spacing:-.028em; line-height:1.18;
+  text-wrap:balance;
+}
+.head h1 em{font-style:normal; color:var(--accent)}
+.head p{margin-top:12px; color:var(--ink-2); font-size:14px; max-width:56ch}
+.head p code{font:500 12px var(--f-m); background:var(--bg-2); border:1px solid var(--line); border-radius:4px; padding:1px 6px; color:var(--ink)}
+
+/* search */
+.search{position:sticky; top:0; z-index:var(--z-sticky); background:linear-gradient(var(--bg) 82%, transparent); padding:18px 0 14px; margin-top:34px}
+.bar{
+  display:flex; align-items:center; gap:10px;
+  background:var(--card); border:1px solid var(--line-2); border-radius:12px;
+  padding:5px 5px 5px 16px; box-shadow:0 1px 2px rgba(0,0,0,.04);
+  transition:border-color .15s var(--ease-out), box-shadow .2s var(--ease-out);
+}
+.bar:focus-within{border-color:var(--accent-hi); box-shadow:0 0 0 4px var(--accent-soft), 0 1px 2px rgba(0,0,0,.04)}
+.bar.dragging{border-color:var(--accent-hi); box-shadow:0 0 0 4px var(--accent-soft)}
+.bar img.thumb{width:32px;height:32px;border-radius:7px;object-fit:cover;border:1px solid var(--line)}
+#q{flex:1;min-width:0;background:none;border:0;outline:0;font-size:15px;padding:11px 0}
+#q::placeholder{color:var(--ink-3)}
+.cam{width:38px;height:38px;border-radius:9px;display:grid;place-items:center;color:var(--ink-3);transition:all .15s var(--ease-out)}
+.cam:hover{background:var(--bg-2);color:var(--ink)}
+.cam:active{transform:scale(.95)}
+.cam svg{width:17px;height:17px}
+#go{
+  height:38px;padding:0 18px;border-radius:9px;background:var(--ink);color:#fff;
+  font-weight:600;font-size:13.5px;transition:background .15s,transform .15s var(--ease-out);
+}
+#go:hover{background:#000}
+#go:active{transform:scale(.97)}
+.under{display:flex;justify-content:space-between;align-items:center;margin-top:9px;font-size:12px;color:var(--ink-3);padding:0 2px}
+.under .l{display:flex;gap:14px;align-items:center}
+.under button{color:var(--ink-2);text-decoration:underline dotted;text-underline-offset:3px;text-decoration-color:var(--line-2)}
+.under button:hover{color:var(--ink)}
+
+/* results ledger */
+.tally{display:flex;align-items:baseline;gap:12px;border-top:1px solid var(--ink);margin-top:26px;padding-top:14px}
+.tally .n{font:600 26px var(--f-m);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.tally .d{color:var(--ink-2);font-size:13px}
+.tally .right{margin-left:auto;display:flex;gap:8px;align-items:center;font-size:12px;color:var(--ink-3)}
+.tally .right kbd{margin:0 2px}
+
+#list{list-style:none;margin-top:6px}
+.row{
+  display:grid;grid-template-columns:56px 1fr auto;gap:16px;align-items:center;
+  padding:13px 10px;border-bottom:1px solid var(--line);
+  opacity:0;transform:translateY(6px);
+  transition:opacity .4s var(--ease-out),transform .4s var(--ease-out),background .12s;
+  cursor:pointer;
+}
+.row.in{opacity:1;transform:none}
+@media(hover:hover) and (pointer:fine){ .row:hover{background:var(--bg-2)} }
+.row.open{background:var(--bg-2)}
+.row img{width:56px;height:56px;border-radius:9px;object-fit:cover;background:var(--bg-2);border:1px solid var(--line)}
+.rt{min-width:0}
+.rt .t{font-weight:500;font-size:14.5px;letter-spacing:-.005em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sig{display:flex;gap:14px;margin-top:4px;font-size:12px;color:var(--ink-2);flex-wrap:wrap}
+.sig i{font-style:normal;display:inline-flex;align-items:center;gap:6px}
+.sig i::before{content:'';width:5.5px;height:5.5px;border-radius:50%;background:currentColor}
+.sig .b{color:var(--blue)} .sig .g{color:var(--green)} .sig .a{color:var(--amber)} .sig .cam{color:var(--accent)}
+.sig .mono{font-family:var(--f-m);font-size:11px;color:var(--ink-3)}
+.right{text-align:right}
+.price{font:600 15px var(--f-m);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.stars{font:400 11.5px var(--f-m);color:var(--ink-3);margin-top:2px}
+.stars .v{color:var(--amber)}
+
+/* explain — expands in the row grid */
+.why{grid-column:2/-1;display:grid;grid-template-rows:0fr;transition:grid-template-rows .22s var(--ease-swift)}
+.why>div{overflow:hidden}
+.why-in{
+  margin:2px 0 6px;background:var(--card);border:1px solid var(--line);border-radius:10px;
+  padding:11px 14px;font:400 12px/1.65 var(--f-m);color:var(--ink-2);
+  display:flex;flex-direction:column;gap:5px;
+  opacity:0;transform:translateY(-2px);transition:opacity .18s var(--ease-out) .04s,transform .18s var(--ease-out) .04s;
+}
+.row.open .why{grid-template-rows:1fr}
+.row.open .why-in{opacity:1;transform:none}
+.why-in .k{color:var(--ink-3)} .why-in .v2{color:var(--ink)}
+.why-in .bar-row{display:flex;align-items:center;gap:10px}
+.why-in .track{flex:1;height:3px;border-radius:2px;background:var(--bg-2);overflow:hidden}
+.why-in .fill{height:100%;border-radius:2px;background:linear-gradient(90deg,var(--accent),var(--accent-hi));transform-origin:left;animation:grow .5s var(--ease-swift) both}
+@keyframes grow{from{transform:scaleX(0)}}
+
+/* states */
+.state{display:none;flex-direction:column;align-items:center;gap:10px;padding:70px 0;text-align:center}
+.state.show{display:flex}
+.state h3{font-size:15.5px;font-weight:600}
+.state p{color:var(--ink-2);font-size:13px;max-width:42ch}
+.state.err h3{color:var(--err)}
+
+footer{border-top:1px solid var(--line);margin-top:60px;padding:26px 0 0;display:flex;flex-wrap:wrap;gap:10px 26px;font:400 11px var(--f-m);color:var(--ink-3)}
+footer b{color:var(--ink-2);font-weight:500}
+
+@media(max-width:900px){
+  .shell{grid-template-columns:1fr}
+  .rail{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);flex-direction:row;align-items:center;gap:14px;padding:16px 20px;flex-wrap:wrap}
+  .method{display:none}
+  .rail .foot{display:none}
+  main{padding:0 20px 60px}
+  .head{padding-top:40px}
+  .row{grid-template-columns:48px 1fr auto;gap:12px}
+  .row img{width:48px;height:48px}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition-duration:.01ms!important}
+  .row{opacity:1;transform:none}
+}
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- ── method rail ── -->
+  <aside class="rail">
+    <div>
+      <div class="logo">amaz<b>a</b>n</div>
+      <div class="ver">v0.1.0 · retrieval instrument</div>
+    </div>
+    <div class="method">
+      <div class="m"><span class="k">retrieval</span><span class="v"><b>BGE-M3</b> dense · 1024-d</span></div>
+      <div class="m"><span class="k">fusion</span><span class="v">α <b>0.65</b> text / <b>0.35</b> graph</span></div>
+      <div class="m"><span class="k">graph signal</span><span class="v">GraphSAGE co-purchase</span></div>
+      <div class="m"><span class="k">rerank</span><span class="v">BGE-Reranker-v2-M3 · top-20</span></div>
+      <div class="m"><span class="k">ann</span><span class="v">Qdrant HNSW · ef 256</span></div>
+      <div class="m"><span class="k">p95 latency</span><span class="v"><b>194 ms</b> · measured</span></div>
+    </div>
+    <div class="foot">Portfolio build. 1.36M products, McAuley-Lab + asaniczka 2023 corpus. Discovery only — no cart, no checkout.</div>
+  </aside>
+
+  <!-- ── main ── -->
+  <main>
+    <div class="head">
+      <h1>Search 1.36M products by description or photo. <em>Every result shows its work.</em></h1>
+      <p>Fused dense retrieval and co-purchase graph signal, cross-encoder reranked. Query vectors are computed live over precomputed corpus embeddings — scores below mirror the API's <code>/api/v1/explain</code> payload.</p>
+    </div>
+
+    <form class="search" id="searchForm">
+      <div class="bar" id="bar">
+        <img class="thumb" id="thumb" alt="" hidden>
+        <input id="q" placeholder='Try "waterproof hiking backpack" — or paste an image' autocomplete="off" spellcheck="false" aria-label="Search">
+        <button type="button" class="cam" id="camBtn" title="Upload a photo" aria-label="Upload a photo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h.6a2 2 0 0 0 1.7-.95l.5-.8A2 2 0 0 1 11 3.4h2a2 2 0 0 1 1.7.85l.5.8A2 2 0 0 0 16.9 6h.6A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.3" r="3.4"/></svg>
+        </button>
+        <input type="file" id="file" accept="image/*" hidden>
+        <button id="go" type="submit">Search</button>
+      </div>
+      <div class="under">
+        <div class="l"><kbd>/</kbd> focus <kbd>enter</kbd> search <kbd>esc</kbd> clear</div>
+        <button type="button" id="lucky">surprise me</button>
+      </div>
+    </form>
+
+    <div class="tally">
+      <span class="n" id="n">0</span>
+      <span class="d" id="nd">results · fused similarity, reranked top-20</span>
+      <span class="right"><kbd>j</kbd><kbd>k</kbd> move · <kbd>enter</kbd> explain</span>
+    </div>
+
+    <ul id="list" aria-live="polite"></ul>
+
+    <div class="state" id="empty">
+      <h3>Nothing quite matches that</h3>
+      <p>Fewer words usually helps — or drop a photo of what you have in mind.</p>
+    </div>
+    <div class="state err" id="err">
+      <h3>Couldn't load that image</h3>
+      <p>The URL didn't resolve to a readable image. Paste a direct link or upload a file.</p>
+    </div>
+
+    <footer>
+      <span>amazan — multimodal product discovery</span>
+      <span>corpus <b>1.36M items</b></span>
+      <span>index <b>Qdrant 2.4 · fp16</b></span>
+      <span>eval <b>ranx · NDCG@10 gated ±1%</b></span>
+    </footer>
+  </main>
+</div>
+
+<script>
+/* real rows from Data(amazan)/features/enriched.parquet */
+const P=[
+ {t:"Mens Luxury Wrist Watch Luminous Chronograph Calendar Analog Quartz",c:"Electronics > Wrist Watches",p:39.99,r:4.6,rv:128,img:"https://m.media-amazon.com/images/I/616enUO-lfL._AC_UL320_.jpg",kw:"watch luxury quartz chronograph"},
+ {t:"Gents Expansion 17-22mm Extra-Long Stainless Steel Watch Band 534",c:"Electronics > Wrist Watches",p:19.89,r:3.0,rv:12,img:"https://m.media-amazon.com/images/I/71-lwB5f9FL._AC_UL320_.jpg",kw:"watch band steel stainless expansion"},
+ {t:"Top Wax Leather Watch Band Strap 18mm 20mm 22mm 24mm Quick Release",c:"Electronics > Wrist Watches",p:10.98,r:4.2,rv:2328,img:"https://m.media-amazon.com/images/I/7163yJsC19L._AC_UL320_.jpg",kw:"watch band leather strap quick release"},
+ {t:"Women's Cruise Quartz Stainless Steel White Watch (TM-116002)",c:"Electronics > Wrist Watches",p:124.00,r:4.1,rv:20,img:"https://m.media-amazon.com/images/I/61vw+P-xxXL._AC_UL320_.jpg",kw:"watch white women steel cruise quartz"},
+ {t:"Unisex-Child Snow Boots Hook & Loop Strap Closures All-Weather Kody",c:"Clothing > Shoes & Slippers",p:43.00,r:4.7,rv:64,img:"https://m.media-amazon.com/images/I/71Uw6GFj2WL._AC_UL320_.jpg",kw:"boots snow waterproof all weather unisex hook loop"},
+ {t:"Women's Go Walk Flex Lucy Slip-On Sneaker",c:"Clothing > Shoes & Slippers",p:40.49,r:4.6,rv:310,img:"https://m.media-amazon.com/images/I/71GZZU9avdL._AC_UL320_.jpg",kw:"sneaker slip on walk flex lightweight women"},
+ {t:"Girls' Daisy Beach Sport 1-Piece Swimsuit",c:"Clothing > Kids",p:18.30,r:4.5,rv:9809,img:"https://m.media-amazon.com/images/I/61IL9QIO8IL._MCnd_AC_UL320_.jpg",kw:"swimsuit beach sport girls one piece daisy"},
+ {t:"Hogwarts Hedwig Owl Girls 2 Pack Graphic T-Shirts",c:"Clothing > Kids",p:17.99,r:4.7,rv:140,img:"https://m.media-amazon.com/images/I/71BhsjyHa4L._AC_UL320_.jpg",kw:"t-shirt graphic kids hogwarts owl pack"},
+ {t:"Summer Princess Party Dress Elegant Pink Kids Ruffle Sleeveless",c:"Clothing > Kids",p:39.99,r:4.0,rv:14,img:"https://m.media-amazon.com/images/I/81q8DPYAVJL._MCnd_AC_UL320_.jpg",kw:"dress party princess kids pink ruffle summer"},
+ {t:"I.C. Collections Little Girls White Stretch Lace Slip 2T-6X",c:"Clothing > Kids",p:18.73,r:4.5,rv:219,img:"https://m.media-amazon.com/images/I/71-09IxDnIL._AC_UL320_.jpg",kw:"slip lace white girls stretch collections"},
+ {t:"T-Shirt and French Terry Shorts Outfit Set Toddler to Big Kid",c:"Clothing > Kids",p:20.09,r:4.7,rv:680,img:"https://m.media-amazon.com/images/I/81q-2VEXxbL._AC_UL320_.jpg",kw:"shorts t-shirt outfit set toddler french terry"},
+ {t:"Fleece Baby Boys Girls Footed Pajamas Sleeper Kids Toddler Christmas",c:"Home > Sleep & Comfort",p:24.99,r:4.5,rv:6072,img:"https://m.media-amazon.com/images/I/81zhEBsw0WL._AC_UL320_.jpg",kw:"pajamas fleece footed toddler christmas sleeper baby"},
+];
+
+const $=s=>document.querySelector(s);
+const q=$('#q'), list=$('#list'), bar=$('#bar'), thumb=$('#thumb'), fileIn=$('#file');
+let rows=[], sel=-1, mode='text';
+
+q.focus();
+
+/* ── scoring: mirrors lexical prefilter → fused rank ────────────── */
+function score(query){
+  const words=(query||'').toLowerCase().split(/[^a-z0-9']+/).filter(Boolean);
+  if(mode==='image'&&!words.length) return P.map(x=>({...x,s:.82+Math.random()*.14}));
+  return P.map(x=>{
+    const hay=(x.t+' '+x.kw).toLowerCase();
+    const exact=words.filter(w=>hay.includes(w)).length;
+    const part=words.filter(w=>w.length>3&&hay.includes(w.slice(0,4))).length;
+    return {...x, s:exact? Math.min(.97,.62+exact*.09+part*.02) : part? .41+part*.03 : 0};
+  }).filter(x=>x.s>0).sort((a,b)=>b.s-a.s);
+}
+
+/* ── render ─────────────────────────────────────────────────────── */
+function run(){
+  const hits=score(q.value.trim());
+  rows=hits; sel=-1;
+  $('#err').classList.toggle('show', imageFailed);
+  $('#empty').classList.toggle('show', !hits.length&&!imageFailed);
+  list.innerHTML='';
+  hits.forEach((p,i)=>{
+    const li=document.createElement('li'); li.className='row'; li.style.transitionDelay=(Math.min(i*32,260))+'ms';
+    const conf=Math.round(p.s*100);
+    li.innerHTML=`
+      <img src="${p.img}" alt="" loading="lazy">
+      <div class="rt">
+        <div class="t">${p.t}</div>
+        <div class="sig">
+          <i class="b">${p.c} · <span class="mono">${conf}%</span></i>
+          ${p.p<25?'<i class="g">budget fit</i>':''}
+          ${p.rv>500?'<i class="a">highly rated</i>':''}
+          ${mode==='image'?'<i class="cam">visual match</i>':''}
+        </div>
+      </div>
+      <div class="right">
+        <div class="price">$${p.p.toFixed(2)}</div>
+        <div class="stars">★ <span class="v">${p.r.toFixed(1)}</span> (${p.rv.toLocaleString()})</div>
+      </div>
+      <div class="why"><div><div class="why-in">
+        <div class="bar-row"><span class="k">fused score</span><span class="track"><span class="fill" style="width:${conf}%"></span></span><span class="v2">${conf}%</span></div>
+        <div><span class="k">α(text) 0.65</span> + <span class="k">α(graph) 0.35</span> · rerank logit ${(p.s-1).toFixed(2)} · category path <span class="v2">${p.c}</span></div>
+        <div><span class="k">explanation</span> matched on ${q.value.trim().toLowerCase().split(/\s+/).filter(w=>(p.t+' '+p.kw).toLowerCase().includes(w)).join(', ')||'visual similarity'}</div>
+      </div></div></div>`;
+    li.onclick=()=>{ li.classList.toggle('open'); sel=rows.indexOf(p); };
+    list.appendChild(li);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>li.classList.add('in')));
+  });
+  // count-up — the single flourish
+  const el=$('#n'), target=hits.length, t0=performance.now(), dur=420;
+  $('#nd').textContent = mode==='image' ? 'visual matches · CLIP ViT-B/16 embedding' : 'results · fused similarity, reranked top-20';
+  (function tick(t){const k=Math.min((t-t0)/dur,1);el.textContent=Math.round(target*(1-Math.pow(1-k,4)));if(k<1)requestAnimationFrame(tick)})(t0);
+}
+
+/* ── events ─────────────────────────────────────────────────────── */
+$('#searchForm').addEventListener('submit',e=>{e.preventDefault();const v=q.value.trim();if(v||mode==='image')run()});
+$('#lucky').onclick=()=>{q.value=['waterproof boots','watch band leather','toddler christmas pajamas','slip on sneaker'][Math.random()*4|0];mode='text';thumb.hidden=true;run()};
+addEventListener('keydown',e=>{
+  if(e.key==='/'&&document.activeElement!==q){e.preventDefault();q.focus();return}
+  if(e.key==='Escape'&&document.activeElement===q){q.value='';mode='text';thumb.hidden=true;q.blur();return}
+  if((e.key==='j'||e.key==='k')&&rows.length){
+    e.preventDefault();
+    sel=e.key==='j'?Math.min(sel+1,rows.length-1):Math.max(sel-1,0);
+    list.children[sel]?.scrollIntoView({block:'nearest'});
+  }
+  if(e.key==='Enter'&&sel>=0&&document.activeElement!==q){list.children[sel]?.classList.toggle('open')}
+});
+
+/* image input */
+$('#camBtn').onclick=()=>fileIn.click();
+fileIn.onchange=()=>{if(fileIn.files[0])setImage(URL.createObjectURL(fileIn.files[0]))};
+addEventListener('paste',e=>{
+  if(document.activeElement!==q)return;
+  const it=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith('image/'));
+  if(it)setImage(URL.createObjectURL(it.getAsFile()));
+});
+['dragover','dragenter'].forEach(ev=>bar.addEventListener(ev,e=>{e.preventDefault();bar.classList.add('dragging')}));
+['dragleave','drop'].forEach(ev=>bar.addEventListener(ev,e=>{e.preventDefault();bar.classList.remove('dragging')}));
+bar.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f?.type.startsWith('image/'))setImage(URL.createObjectURL(f))});
+function setImage(src){thumb.src=src;thumb.hidden=false;mode='image';q.placeholder='Search with this photo…';q.focus()}
+let imageFailed=false;
+thumb.onerror=()=>{imageFailed=true;thumb.hidden=true;$('#err').classList.add('show')};
+
+/* seed so first paint is alive */
+setTimeout(()=>{q.value='watch band leather';run()},180);
+</script>
+</body>
+</html>

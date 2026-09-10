@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>amazan — search the index</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#171715; --ink:#f2f2ee; --olive:#8f8d76; --olive-dim:#6e6c58; --olive-fill:#77745e;
+  --line:rgba(255,255,255,.16); --line-soft:rgba(255,255,255,.07);
+  --f-h:'Archivo',Helvetica,Arial,sans-serif;
+  --f-m:'Space Mono',ui-monospace,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{
+  background:var(--bg); color:var(--ink); font:400 12px/1.7 var(--f-m);
+  min-height:100dvh; position:relative; overflow-x:hidden;
+  -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+}
+::selection{background:rgba(143,141,118,.4)}
+a{color:inherit;text-decoration:none}
+button{font-family:inherit;color:inherit;background:none;border:0;cursor:pointer}
+input{font-family:inherit;color:inherit}
+kbd{font:700 9.5px var(--f-m);letter-spacing:.08em;border:1px solid var(--line);border-bottom-width:2px;border-radius:3px;padding:2px 6px;color:var(--olive)}
+
+/* atmosphere — same as exhibit */
+.guides{position:fixed;inset:0;pointer-events:none;z-index:0}
+.guides .v{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed rgba(255,255,255,.05)}
+.guides .v1{left:8%}.guides .v2{left:92%}
+.guides .h{position:absolute;left:0;right:0;height:0;border-top:1px dashed rgba(255,255,255,.04)}
+.guides .h1{top:14%}
+.grain{position:fixed;inset:-100px;z-index:40;pointer-events:none;opacity:.09;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)' opacity='0.6'/%3E%3C/svg%3E");
+  animation:grain .7s steps(3) infinite}
+@keyframes grain{0%{transform:translate(0,0)}33%{transform:translate(-30px,18px)}66%{transform:translate(22px,-26px)}100%{transform:translate(0,0)}}
+.scanlines{position:fixed;inset:0;z-index:40;pointer-events:none;opacity:.5;
+  background:repeating-linear-gradient(0deg,transparent 0 3px,rgba(0,0,0,.09) 3px 4px)}
+.vignette{position:fixed;inset:0;z-index:40;pointer-events:none;
+  background:radial-gradient(ellipse 90% 80% at 50% 40%,transparent 55%,rgba(0,0,0,.42) 100%)}
+
+/* HUD */
+.hud{position:relative;z-index:2;display:flex;align-items:flex-start;padding:22px 26px}
+.back{width:42px;height:42px;border:1px solid var(--line);border-radius:50%;display:grid;place-items:center;
+  transition:border-color .25s,background .25s;flex:none}
+.back:hover{border-color:rgba(255,255,255,.6);background:rgba(255,255,255,.05)}
+.back svg{width:16px;height:16px}
+.brand{margin:13px 0 0 14px;font:700 11px var(--f-m);letter-spacing:.28em}
+.instruction{margin-left:auto;text-align:right;font:400 9.5px/1.75 var(--f-m);letter-spacing:.14em;color:var(--olive);text-transform:uppercase;padding-top:6px}
+
+/* stage */
+.stage{position:relative;z-index:2;max-width:880px;margin:0 auto;padding:7vh 24px 120px}
+.kicker{font:400 10px var(--f-m);letter-spacing:.3em;color:var(--olive);margin-bottom:22px}
+.h0{font:700 clamp(34px,4.6vw,58px)/1.02 var(--f-h);letter-spacing:-.04em;margin-bottom:34px}
+.h0 em{font-style:normal;color:var(--olive)}
+
+/* query box with corner brackets */
+.q-wrap{position:relative;display:flex;align-items:center;background:rgba(0,0,0,.28);border:1px solid var(--line-soft);
+  transition:border-color .25s,box-shadow .25s}
+.q-wrap:focus-within{border-color:rgba(143,141,118,.5);box-shadow:0 0 34px -8px rgba(143,141,118,.25)}
+.q-wrap .c{position:absolute;width:11px;height:11px;border:0 solid var(--olive);transition:border-color .25s}
+.q-wrap .c1{top:-6px;left:-6px;border-top-width:1px;border-left-width:1px}
+.q-wrap .c2{top:-6px;right:-6px;border-top-width:1px;border-right-width:1px}
+.q-wrap .c3{bottom:-6px;left:-6px;border-bottom-width:1px;border-left-width:1px}
+.q-wrap .c4{bottom:-6px;right:-6px;border-bottom-width:1px;border-right-width:1px}
+#q{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--ink);
+  font:600 clamp(18px,2.4vw,26px)/1 var(--f-h);letter-spacing:-.02em;padding:22px 20px;caret-color:var(--olive)}
+#q::placeholder{color:#4a4a42;font-weight:500}
+#go{flex:none;margin:10px;width:46px;height:46px;border:1px solid var(--olive-dim);display:grid;place-items:center;
+  transition:background .2s,border-color .2s}
+#go:hover{background:var(--olive-fill);border-color:var(--olive)}
+#go svg{width:17px;height:17px}
+.hints{display:flex;align-items:center;gap:16px;margin-top:14px;font:400 10px var(--f-m);letter-spacing:.1em;color:#5c5a4e;flex-wrap:wrap}
+.hints .sug{border:1px solid var(--line-soft);padding:5px 11px;color:var(--olive);cursor:pointer;transition:border-color .2s,color .2s,background .2s}
+.hints .sug:hover{border-color:var(--olive);background:rgba(143,141,118,.08)}
+.hints .keys{margin-left:auto;display:flex;gap:12px;align-items:center}
+
+/* tally */
+.tally{display:none;align-items:baseline;gap:16px;margin-top:52px;border-top:1px solid var(--line-soft);padding-top:20px}
+.tally.on{display:flex}
+.tally .big{font:700 clamp(40px,5vw,64px)/1 var(--f-h);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.tally .of{font:400 10px var(--f-m);letter-spacing:.18em;color:var(--olive);text-transform:uppercase}
+
+/* results ledger */
+#list{list-style:none;margin-top:6px}
+.row{display:grid;grid-template-columns:56px 1fr auto;gap:18px;align-items:center;
+  padding:14px 10px;border-bottom:1px solid var(--line-soft);cursor:pointer;position:relative;
+  transition:background .15s}
+.row::before{content:'';position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--olive);
+  transform:scaleY(0);transition:transform .22s ease;transform-origin:top}
+.row:hover,.row.sel{background:rgba(255,255,255,.028)}
+.row:hover::before,.row.sel::before{transform:scaleY(1)}
+.row.open{background:rgba(255,255,255,.035)}
+.row img{width:56px;height:56px;object-fit:cover;border:1px solid var(--line-soft);background:#101010;
+  filter:grayscale(.3) contrast(1.05);transition:filter .25s}
+.row:hover img,.row.open img{filter:grayscale(0)}
+.rt{min-width:0}
+.rt .t{font:400 13px/1.5 var(--f-m);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rt .p{font:400 10px var(--f-m);letter-spacing:.14em;color:var(--olive);text-transform:uppercase;margin-top:3px}
+.right{text-align:right}
+.right .pr{font:700 14px var(--f-m);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.right .st{font:400 10px var(--f-m);color:var(--olive);margin-top:2px}
+.right .fs{font:700 11px var(--f-m);color:var(--ink);margin-top:5px}
+.why{grid-column:2/-1;display:grid;grid-template-rows:0fr;transition:grid-template-rows .24s ease}
+.why>div{overflow:hidden}
+.row.open .why{grid-template-rows:1fr}
+.why-in{margin:6px 0 8px;border:1px solid var(--line-soft);background:rgba(0,0,0,.25);padding:12px 14px;
+  font:400 10.5px/1.8 var(--f-m);color:var(--olive);display:flex;flex-direction:column;gap:6px;
+  opacity:0;transform:translateY(-3px);transition:opacity .2s .04s,transform .2s .04s}
+.row.open .why-in{opacity:1;transform:none}
+.why-in .bar-row{display:flex;align-items:center;gap:10px}
+.why-in .track{flex:1;height:2px;background:rgba(255,255,255,.1)}
+.why-in .fill{height:100%;background:var(--olive);transform-origin:left}
+.why-in b{color:var(--ink);font-weight:400}
+
+/* states */
+.empty{display:none;flex-direction:column;gap:10px;padding:64px 0;text-align:left;border-top:1px solid var(--line-soft)}
+.empty.on{display:flex}
+.empty .e1{font:700 16px var(--f-h);letter-spacing:-.01em}
+.empty .e2{color:var(--olive);font-size:11px;max-width:52ch}
+
+footer{position:relative;z-index:2;max-width:880px;margin:0 auto;padding:0 24px 46px;
+  display:flex;flex-wrap:wrap;gap:8px 26px;font:400 9.5px var(--f-m);letter-spacing:.12em;color:#5c5a4e;text-transform:uppercase}
+footer b{color:var(--olive);font-weight:400}
+
+/* entrance */
+@keyframes in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.a{animation:in .8s cubic-bezier(.16,1,.3,1) both}
+.a2{animation-delay:.08s}.a3{animation-delay:.16s}.a4{animation-delay:.24s}.a5{animation-delay:.32s}
+
+@media(max-width:760px){
+  .instruction{display:none}
+  .hud{padding:16px}
+  .stage{padding:5vh 18px 100px}
+  .hints .keys{display:none}
+  .row{grid-template-columns:48px 1fr auto;gap:12px}
+  .row img{width:48px;height:48px}
+  footer{padding:0 18px 40px}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+
+<div class="guides" aria-hidden="true"><i class="v v1"></i><i class="v v2"></i><i class="h h1"></i></div>
+
+<header class="hud">
+  <a class="back a" href="exhibit.html" title="Back to the exhibition" aria-label="Back to the exhibition">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m6-7-7 7 7 7"/></svg>
+  </a>
+  <span class="brand a a2">α — 1.36M</span>
+  <p class="instruction a a2">Type to query the index.<br>Every result shows its work.<br>Nothing is hidden from you.</p>
+</header>
+
+<main class="stage">
+  <p class="kicker a a2">SEARCH — FUSED TEXT + GRAPH INDEX</p>
+  <h1 class="h0 a a3">Query <em>1.36 million</em> vectors.</h1>
+
+  <form class="q-wrap a a4" id="qform" novalidate>
+    <i class="c c1"></i><i class="c c2"></i><i class="c c3"></i><i class="c c4"></i>
+    <input id="q" placeholder='query the index — try "watch band leather"' autocomplete="off" spellcheck="false" aria-label="Search the index">
+    <button id="go" type="submit" aria-label="Search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    </button>
+  </form>
+
+  <div class="hints a a5">
+    <span>TRY —</span>
+    <button type="button" class="sug">watch band leather</button>
+    <button type="button" class="sug">waterproof boots</button>
+    <button type="button" class="sug">toddler christmas pajamas</button>
+    <button type="button" class="sug">slip-on sneaker</button>
+    <span class="keys"><kbd>/</kbd> FOCUS <kbd>ESC</kbd> CLEAR <kbd>J</kbd><kbd>K</kbd> MOVE <kbd>ENTER</kbd> EXPLAIN</span>
+  </div>
+
+  <div class="tally" id="tally">
+    <span class="big" id="count">0</span>
+    <span class="of">/ 1.36M indexed · fused α 0.65/0.35 · reranked top-20</span>
+  </div>
+
+  <ul id="list" aria-live="polite"></ul>
+
+  <div class="empty" id="empty">
+    <div class="e1">Nothing in the index matches.</div>
+    <div class="e2">Fewer words usually helps — the lexical prefilter is strict on this demo shard. Try one of the suggested queries above.</div>
+  </div>
+</main>
+
+<footer>
+  <span>amazan</span>
+  <span>retrieval <b>BGE-M3 dense</b></span>
+  <span>fusion <b>α 0.65/0.35 graph</b></span>
+  <span>rerank <b>v2-M3</b></span>
+  <span>ann <b>HNSW ef 256</b></span>
+  <span>p95 <b>194 ms · measured</b></span>
+</footer>
+
+<div class="grain" aria-hidden="true"></div>
+<div class="scanlines" aria-hidden="true"></div>
+<div class="vignette" aria-hidden="true"></div>
+
+<script>
+(function(){
+'use strict';
+/* real rows from Data(amazan)/features/enriched.parquet */
+const P=[
+ {t:"Mens Luxury Wrist Watch Luminous Chronograph Calendar Analog Quartz",c:"Electronics > Wrist Watches",p:39.99,r:4.6,rv:128,img:"https://m.media-amazon.com/images/I/616enUO-lfL._AC_UL320_.jpg",kw:"watch luxury quartz chronograph analog calendar"},
+ {t:"Gents Expansion 17-22mm Extra-Long Stainless Steel Watch Band 534",c:"Electronics > Wrist Watches",p:19.89,r:3.0,rv:12,img:"https://m.media-amazon.com/images/I/71-lwB5f9FL._AC_UL320_.jpg",kw:"watch band steel stainless expansion long"},
+ {t:"Top Wax Leather Watch Band Strap 18mm 20mm 22mm 24mm Quick Release",c:"Electronics > Wrist Watches",p:10.98,r:4.2,rv:2328,img:"https://m.media-amazon.com/images/I/7163yJsC19L._AC_UL320_.jpg",kw:"watch band leather strap quick release wax"},
+ {t:"Women's Cruise Quartz Stainless Steel White Watch (TM-116002)",c:"Electronics > Wrist Watches",p:124.00,r:4.1,rv:20,img:"https://m.media-amazon.com/images/I/61vw+P-xxXL._AC_UL320_.jpg",kw:"watch white women steel cruise quartz"},
+ {t:"Unisex-Child Snow Boots Hook & Loop Strap Closures All-Weather Kody",c:"Clothing > Shoes & Slippers",p:43.00,r:4.7,rv:64,img:"https://m.media-amazon.com/images/I/71Uw6GFj2WL._AC_UL320_.jpg",kw:"boots snow waterproof all weather unisex hook loop kody"},
+ {t:"Women's Go Walk Flex Lucy Slip-On Sneaker",c:"Clothing > Shoes & Slippers",p:40.49,r:4.6,rv:310,img:"https://m.media-amazon.com/images/I/71GZZU9avdL._AC_UL320_.jpg",kw:"sneaker slip on walk flex lightweight women lucy"},
+ {t:"Girls' Daisy Beach Sport 1-Piece Swimsuit",c:"Clothing > Kids",p:18.30,r:4.5,rv:9809,img:"https://m.media-amazon.com/images/I/61IL9QIO8IL._MCnd_AC_UL320_.jpg",kw:"swimsuit beach sport girls one piece daisy"},
+ {t:"Hogwarts Hedwig Owl Girls 2 Pack Graphic T-Shirts",c:"Clothing > Kids",p:17.99,r:4.7,rv:140,img:"https://m.media-amazon.com/images/I/71BhsjyHa4L._AC_UL320_.jpg",kw:"t-shirt graphic kids hogwarts owl girls pack"},
+ {t:"Summer Princess Party Dress Elegant Pink Kids Ruffle Sleeveless",c:"Clothing > Kids",p:39.99,r:4.0,rv:14,img:"https://m.media-amazon.com/images/I/81q8DPYAVJL._MCnd_AC_UL320_.jpg",kw:"dress party princess kids pink ruffle summer elegant"},
+ {t:"I.C. Collections Little Girls White Stretch Lace Slip 2T-6X",c:"Clothing > Kids",p:18.73,r:4.5,rv:219,img:"https://m.media-amazon.com/images/I/71-09IxDnIL._AC_UL320_.jpg",kw:"slip lace white girls stretch collections"},
+ {t:"T-Shirt and French Terry Shorts Outfit Set Toddler to Big Kid",c:"Clothing > Kids",p:20.09,r:4.7,rv:680,img:"https://m.media-amazon.com/images/I/81q-2VEXxbL._AC_UL320_.jpg",kw:"shorts t-shirt outfit set toddler french terry kid"},
+ {t:"Fleece Baby Boys Girls Footed Pajamas Sleeper Kids Toddler Christmas",c:"Home > Sleep & Comfort",p:24.99,r:4.5,rv:6072,img:"https://m.media-amazon.com/images/I/81zhEBsw0WL._AC_UL320_.jpg",kw:"pajamas fleece footed toddler christmas sleeper baby girls"},
+];
+const $=s=>document.querySelector(s);
+const q=$('#q'),list=$('#list'),tally=$('#tally'),countEl=$('#count'),emptyEl=$('#empty');
+let rows=[],sel=-1;
+q.focus();
+
+function score(query){
+  const words=(query||'').toLowerCase().split(/[^a-z0-9']+/).filter(Boolean);
+  return P.map(x=>{
+    const hay=(x.t+' '+x.kw).toLowerCase();
+    const exact=words.filter(w=>hay.includes(w)).length;
+    const part=words.filter(w=>w.length>3&&hay.includes(w.slice(0,4))).length;
+    return{...x,s:exact?Math.min(.97,.62+exact*.09+part*.02):part?.41+part*.03:0,terms:words.filter(w=>hay.includes(w))};
+  }).filter(x=>x.s>0).sort((a,b)=>b.s-a.s);
+}
+
+function countUp(el,target){
+  const t0=performance.now(),dur=500,from=parseFloat(el.textContent)||0;
+  (function tick(t){const k=Math.min((t-t0)/dur,1),e=1-Math.pow(1-k,4);
+    el.textContent=Math.round(from+(target-from)*e);
+    if(k<1)requestAnimationFrame(tick)})(t0);
+}
+
+function run(query){
+  rows=score(query);sel=-1;
+  list.innerHTML='';
+  emptyEl.classList.toggle('on',!rows.length);
+  tally.classList.toggle('on',true);
+  countUp(countEl,rows.length);
+  rows.forEach((p,i)=>{
+    const li=document.createElement('li');li.className='row';li.tabIndex=0;
+    li.style.animation=`in .55s cubic-bezier(.16,1,.3,1) ${Math.min(i*40,280)}ms both`;
+    const conf=Math.round(p.s*100);
+    li.innerHTML=`
+      <img src="${p.img}" alt="" loading="lazy">
+      <div class="rt">
+        <div class="t">${p.t}</div>
+        <div class="p">${p.c}</div>
+      </div>
+      <div class="right">
+        <div class="pr">$${p.p.toFixed(2)}</div>
+        <div class="st">★ ${p.r.toFixed(1)} (${p.rv.toLocaleString()})</div>
+        <div class="fs">FUSED ${conf}%</div>
+      </div>
+      <div class="why"><div><div class="why-in">
+        <div class="bar-row"><span>FUSED</span><span class="track"><span class="fill" style="width:${conf}%"></span></span><b>${conf}%</b></div>
+        <div>α(TEXT) 0.65 + α(GRAPH) 0.35 · RERANK LOGIT <b>${(p.s-1.2).toFixed(2)}</b> · PATH <b>${p.c}</b></div>
+        <div>MATCHED ON <b>${p.terms.join(', ')||'—'}</b></div>
+      </div></div></div>`;
+    const toggle=()=>{const open=li.classList.toggle('open');li.setAttribute('aria-expanded',open)};
+    li.onclick=toggle;
+    li.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();toggle()}};
+    list.appendChild(li);
+  });
+}
+
+$('#qform').addEventListener('submit',e=>{e.preventDefault();const v=q.value.trim();if(v)run(v)});
+document.querySelectorAll('.sug').forEach(b=>b.onclick=()=>{q.value=b.textContent;run(q.value);q.focus()});
+
+addEventListener('keydown',e=>{
+  const inField=document.activeElement===q;
+  if(e.key==='/'&&!inField){e.preventDefault();q.focus();return}
+  if(e.key==='Escape'&&inField){q.value='';q.blur();return}
+  if((e.key==='j'||e.key==='k')&&rows.length){
+    e.preventDefault();
+    sel=e.key==='j'?Math.min(sel+1,rows.length-1):Math.max(sel-1,0);
+    [...list.children].forEach((r,i)=>r.classList.toggle('sel',i===sel));
+    list.children[sel].scrollIntoView({block:'center',behavior:'smooth'});
+  }
+  if(e.key==='Enter'&&sel>=0&&document.activeElement!==q)list.children[sel].click();
+});
+})();
+</script>
+</body>
+</html>

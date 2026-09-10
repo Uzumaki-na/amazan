@@ -49,7 +49,9 @@ def main() -> None:
     n = meta.height
 
     # ---- price: non-positive/missing counts as missing; fallback to listPrice*0.85 ----
-    price_valid = pl.when(pl.col("price").is_not_null() & (pl.col("price") > 0)).then(pl.col("price"))
+    price_valid = pl.when(pl.col("price").is_not_null() & (pl.col("price") > 0)).then(
+        pl.col("price")
+    )
     lprice_fallback = pl.when(pl.col("listPrice").is_not_null() & (pl.col("listPrice") > 0)).then(
         pl.col("listPrice") * 0.85
     )
@@ -143,7 +145,9 @@ def main() -> None:
                 },
                 "enriched": {"columns": enriched.columns, "mcauley_enrichment": MC_JOIN_COLS},
                 "rules": {
-                    "price_normalized": "coalesce(price, listPrice*0.85); NULL if both non-positive",
+                    "price_normalized": (
+                        "coalesce(price, listPrice*0.85); NULL if both non-positive"
+                    ),
                     "stars": "clamped [0,5]",
                     "reviews": "negatives+nulls -> 0",
                     "boughtInLastMonth": "nulls -> 0",
@@ -153,7 +157,9 @@ def main() -> None:
         )
     )
 
-    _summary("enriched rows with McAuley data", rows=enriched_rows, pct=f"{100 * enriched_rows / n:.1f}%")
+    _summary(
+        "enriched rows with McAuley data", rows=enriched_rows, pct=f"{100 * enriched_rows / n:.1f}%"
+    )
     print(
         "SUMMARY: features written: "
         f"{features.height:,} rows, {ambiguous:,} ambiguous-price NULLs, "

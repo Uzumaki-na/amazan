@@ -234,20 +234,100 @@ Credentials come from `.env` (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`). Por
 
 ---
 
+## Python Environments (two venvs — do not mix)
+
+| Env | Python | Contents | Use for |
+|-----|--------|----------|---------|
+| `.venv/` (default `uv run`) | 3.14, light | `core` (pydantic/pyyaml), `api` (fastapi/httpx), `offline` (polars), ruff, dvc | lint, `verify_env.py`, DVC control-plane stages (`category_labels`, `normalize_features`, `bought_together_edges`), `test_registry.py` |
+| `.venv-ml/` (explicit path) | 3.12 + CUDA torch | torch, transformers, FlagEmbedding, open-clip, torch-geometric, onnxruntime-gpu, qdrant-client, ranx, mlflow | ML stages (`embed_text`, `embed_images`, `train_gnn`, `embed_graph`, `build_index`, `evaluate`, `export_onnx`), API server, `core/tests/test_{bge,clip,qdrant,reranker}.py`, all `api/tests/` |
+
+```powershell
+# Default (light) env
+uv sync
+uv run ruff check .
+uv run pytest core/tests/test_registry.py     # only test that runs here
+uv run python core/config/verify_env.py
+
+# ML env — always via explicit path, never `uv run`
+.venv-ml\Scripts\python.exe -m pytest core/tests api/tests -q
+.venv-ml\Scripts\python.exe -m uvicorn api.main:app --port 8000          # GPU tier
+$env:DEPLOYMENT_TIER="cpu"; .venv-ml\Scripts\python.exe -m uvicorn api.main:app --port 8000
+```
+
+> `uv run pytest` (no path) fails on `api/tests/conftest.py` (`qdrant_client` skipped) and `offline/tests/test_evaluate.py` (`numpy` missing) — expected. Use `.venv-ml` for those.
+
+---
+
+## Offline Pipeline (DVC — 9 stages)
+
+`dvc.yaml` is the contract. Light stages run with `uv run`, ML stages with `.venv-ml`:
+
+| # | Stage | Env | Command | Key output |
+|---|-------|-----|---------|------------|
+| 2.1 | `category_labels` | light | `uv run python -u offline/stages/category_labels.py --build-only` | `Data(amazan)/taxonomy/category_labels.parquet` |
+| 2.2 | `normalize_features` | light | `uv run python -u offline/stages/normalize_features.py` | `Data(amazan)/features/{features,enriched}.parquet`, `schema.json` |
+| 2.4a | `embed_text` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/embed_text.py` | `Data(amazan)/embeddings/text.parquet` (1024-d BGE-M3) |
+| 2.4b | `embed_images` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/embed_images.py` | `Data(amazan)/embeddings/image.parquet` (512-d CLIP) + `dead_images.log` (226 partial) |
+| 2.3 | `bought_together_edges` | light | `uv run python -u offline/stages/bought_together_edges.py` | `Data(amazan)/graph/bought-together-edges.parquet` + `.schema.json` |
+| 2.5a | `train_gnn` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/train_gnn.py` | `Data(amazan)/models/gnn-product-encoder/{model.pt,metrics.json}` |
+| 2.5b | `embed_graph` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/train_gnn.py --embed` | `Data(amazan)/embeddings/graph.parquet` (64-d) |
+| 2.6 | `build_index` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/build_index.py` | Qdrant `amazan-products` + `Data(amazan)/embeddings/index-build.stats.json` |
+| 2.7 | `evaluate` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/evaluate.py` | `Data(amazan)/eval/{uplift_table.parquet,uplift_table.json,eval_report.md}` |
+
+One-time acquisitions (NOT in `dvc repro` — too big, run once via runbook):
+- 72GB meta download → `offline/stages/category_labels.py` `main()` (no `--build-only`)
+- Review streams → `offline/stages/acquire_reviews.py` (19 categories, ~186GB wire → per-category `(user_id, parent_asin)` parquets in `Data(amazan)/mcauley/reviews/`)
+- Registry + ONNX exports → `offline/stages/register_gnn.py`, `offline/stages/export_onnx.py` (`Data(amazan)/models/onnx/{bge-m3-text.onnx,reranker-int8.onnx}`; reranker int8 gated at Pearson 1.000, bge-m3 stays fp32)
+
+```powershell
+uv run dvc status            # what is stale
+uv run dvc repro             # run stale stages only (needs MinIO + Qdrant port-forwards)
+uv run dvc repro <stage>     # single stage, e.g. `uv run dvc repro evaluate`
+uv run dvc push / uv run dvc pull   # sync with s3://amazan-data
+```
+
+> `build_index` needs `kubectl -n amazan-infra port-forward svc/qdrant 6333:6333` (+ `6334:6334` gRPC) first. It drop+recreates the collection — idempotent.
+
+---
+
+## Search & Explain API (Epic 3 ✅ done)
+
+| Endpoint | File | Behaviour |
+|----------|------|-----------|
+| `GET /health` | `api/main.py` | tier, per-adapter readiness (`loaded_gpu_fp16`…), `vram_bytes`, adapter classes |
+| `GET /metrics` | `api/metrics.py` + instrumentator | `amazan_vram_bytes` gauge, `amazan_api_request_seconds` histogram, default HTTP metrics |
+| `POST /api/v1/search` | `api/routers/search.py` | text → BGE-M3 → `text_dense` ANN → rerank top-k → confidence gate (`found` vs 8-item `shortlist`); image → CLIP → `image` ANN, no rerank (text cross-encoder can't score images); text wins if both given |
+| `GET /api/v1/similar/{asin}?axis=` | `api/routers/similar.py` | `textual`→`text_dense`, `visual`→`image`, `bought-together`→`graph`; no rerank; default same-`category_id` scope (`search_all=true` disables); self excluded; `similar_link` recursion |
+| `GET /api/v1/explain/{asin}?anchor_asin=&axis=` | `api/routers/explain.py` | category match, budget fit, graph-cosine, visual-cosine, rerank logit, axis-led one-line summary; `same_brand` always null (no brand column) |
+
+Schemas: `api/schemas.py` (`SearchRequest`, `ProductOut`, `SimilarParams`, `ExplainResponse`, `SortKey`, `SimilarAxis`). DI boundary: `api/deps.py` (routers depend on ports, never adapter classes). Tier wiring: `core/adapters/registry.py` (`build_container`) — GPU = server Qdrant + cuda fp16 + rerank top-50, CPU = embedded Qdrant + cpu fp32 + top-20 (+ `onnx` backend via `SERVING_BACKEND=onnx`).
+
+```powershell
+# needs Qdrant reachable; fails fast with CRITICAL log if not (Tier 0)
+.venv-ml\Scripts\python.exe -m uvicorn api.main:app --port 8000
+curl -s http://localhost:8000/health
+curl -s -X POST http://localhost:8000/api/v1/search -H "Content-Type: application/json" -d '{"query":"walnut armchair","top_k":10}'
+curl -s "http://localhost:8000/api/v1/similar/B0EXAMPLE?axis=textual&limit=5"
+curl -s "http://localhost:8000/api/v1/explain/B0EXAMPLE?anchor_asin=B0ANCHOR&axis=textual"
+```
+
+---
+
 ## Python Environment
 
 ```powershell
-# Sync all workspace packages
+# Sync all workspace packages (light env)
 uv sync
 
 # Run linter
 uv run ruff check .
 
-# Run tests
-uv run pytest
+# Run tests — see "Python Environments" above for which env runs what
+uv run pytest core/tests/test_registry.py
+.venv-ml\Scripts\python.exe -m pytest core/tests api/tests -q
 
-# Start API server locally (not in k8s)
-uv run -m api.main
+# Start API server locally (not in k8s) — ML env, needs Qdrant
+.venv-ml\Scripts\python.exe -m uvicorn api.main:app --port 8000
 ```
 
 ---
@@ -257,22 +337,26 @@ uv run -m api.main
 ```
 amazan/
 ├── core/               # Shared library
-│   ├── config/         #   shared.yaml + SharedConfig pydantic model
-│   ├── ports/          #   ANNPort, EncoderPort, RerankerPort ABCs
+│   ├── config/         #   shared.yaml (static) + schema.py (SharedConfig) + .env (secrets, gitignored) + verify_env.py
+│   ├── ports/          #   ANNPort, EncoderPort, RerankerPort ABCs (api/ depends on these only)
+│   ├── adapters/       #   qdrant_ann.py, encoders.py (BGE-M3+CLIP, torch/onnx), reranker.py, registry.py (tier switch)
 │   └── pyproject.toml
 ├── api/                # FastAPI server (hexagonal online)
-│   ├── main.py         #   App entry + /health
-│   ├── routers/        #   Endpoints
+│   ├── main.py         #   App factory + lifespan (probe → warmup → VRAM gauge) + /health
+│   ├── deps.py         #   Port DI providers (hexagonal boundary)
+│   ├── schemas.py      #   SearchRequest/Response, Similar*, Explain* pydantic models
+│   ├── metrics.py      #   amazan_vram_bytes + amazan_api_request_seconds
+│   ├── routers/        #   search.py (3.6+3.7), similar.py (3.8), explain.py (3.9)
 │   └── pyproject.toml
-├── offline/            # Pipeline stages (KFP + DVC)
-│   ├── stages/
+├── offline/            # Pipeline stages (DVC; KFP deferred to Epic 1.6)
+│   ├── stages/         #   category_labels, normalize_features, embed_text, embed_images,
+│   │                   #   bought_together_edges (+acquire_reviews one-shot), train_gnn (+--embed),
+│   │                   #   build_index, evaluate, export_onnx, register_gnn
 │   └── pyproject.toml
-├── web/                # Frontend (React + Vite + Tailwind)
-├── deploy/             # k8s manifests + HF Spaces config
-│   ├── mlflow-deployment.yaml
-│   ├── minio-buckets-job.yaml
-│   ├── hf-spaces/      # CPU-only deployment for HuggingFace Spaces
-│   └── runbook.md      # Epic 1 master runbook (setup steps 1-10)
+├── Data(amazan)/       # DVC-tracked corpus (metadata.parquet + mcauley/ + taxonomy/ + features/ + embeddings/ + graph/ + models/ + eval/)
+├── web/                # Frontend — Epic 4/5 backlog; only static HTML prototypes in web/prototypes/ today
+├── deploy/             # k8s manifests (mlflow, minio-buckets) + runbook.md (Epics 1 master runbook, steps 1-10)
+├── dvc.yaml / dvc.lock # 9-stage offline DAG (see "Offline Pipeline" above)
 ├── charts/             # Helm charts
 ├── _bmad-output/       # Planning artifacts (epics, specs, PRDs)
 │   ├── planning-artifacts/
@@ -289,10 +373,10 @@ See [`_bmad-output/implementation-artifacts/sprint-status.yaml`](_bmad-output/im
 
 | Epic | Status | Stories |
 |------|--------|---------|
-| 1 — Infra Foundation | ✅ done | 1.1✅ 1.2✅ 1.3✅ 1.4✅ 1.5✅ 1.6🔄 1.7✅ |
-| 2 — Offline Pipeline | 📋 backlog | 2.1-2.7 |
-| 3 — Search & Explain API | 📋 backlog | 3.1-3.10 |
-| 4 — Search Web UI | 📋 backlog | 4.1-4.10 |
+| 1 — Infra Foundation | 🔄 in-progress (KFP/KServe 1.6 deferred) | 1.1✅ 1.2✅ 1.3✅ 1.4✅ 1.5✅ 1.6🔄 1.7✅ |
+| 2 — Offline Pipeline | ✅ done | 2.1✅ 2.2✅ 2.3✅ 2.4✅ 2.5✅ 2.6✅ 2.7✅ |
+| 3 — Search & Explain API | ✅ done (p95 194ms ≤ 300ms NFR PASS) | 3.1✅ 3.2✅ 3.3✅ 3.4✅ 3.5✅ 3.6✅ 3.7✅ 3.8✅ 3.9✅ 3.10✅ |
+| 4 — Search Web UI | 📋 backlog (only `web/prototypes/*.html` explorations) | 4.1-4.10 |
 | 5 — The Ride | 📋 backlog | 5.1-5.5 |
 
 ---

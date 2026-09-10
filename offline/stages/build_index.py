@@ -118,8 +118,10 @@ def _retry(fn, what: str, attempts: int = 5, settle: float = 3.0) -> None:
         except Exception as e:
             last = e
             if "consensus" in str(e).lower() or "timeout" in str(e).lower() or "500" in str(e):
-                print(f"    {what} attempt {i+1}/{attempts} failed ({type(e).__name__}); "
-                      f"settling {settle}s...")
+                print(
+                    f"    {what} attempt {i + 1}/{attempts} failed ({type(e).__name__}); "
+                    f"settling {settle}s..."
+                )
                 _t.sleep(settle)
             else:
                 raise
@@ -135,6 +137,7 @@ def _create_collection(client: QdrantClient, cfg: dict) -> None:
         # let consensus settle before create; a fast re-run after a drop while the
         # optimizer is busy triggers a 'Waiting for consensus operation commit' 500.
         import time as _t
+
         _t.sleep(3)
     vectors = {
         name: VectorParams(size=v["dims"], distance=Distance.COSINE)
@@ -151,8 +154,8 @@ def _create_collection(client: QdrantClient, cfg: dict) -> None:
             # optimizer config (config-driven): memmap pages segments to disk so
             # the post-upload HNSW build never OOMs the pod on a constrained node.
             optimizers_config=OptimizersConfigDiff(
-                indexing_threshold=opt["indexing_threshold"],          # 0 = append-only during upload
-                memmap_threshold=opt["memmap_threshold"],                # 10000 KB = page big segments to disk
+                indexing_threshold=opt["indexing_threshold"],  # 0 = append-only during upload
+                memmap_threshold=opt["memmap_threshold"],  # 10000 KB = page big segments to disk
                 max_optimization_threads=opt["max_optimization_threads"],
             ),
         ),
@@ -243,8 +246,9 @@ def main() -> int:
         # crashed prior runs; the only heavy structure besides the 174MB graph.
         pay = payload.to_dict(as_series=False)
         del payload
-        print(f"  streaming {n_total:,} points row-group by row-group "
-              f"(batch={BATCH}, wait=False)...")
+        print(
+            f"  streaming {n_total:,} points row-group by row-group (batch={BATCH}, wait=False)..."
+        )
         t0 = time.time()
         upserted = 0
         offset = 0
@@ -293,8 +297,7 @@ def main() -> int:
             elapsed = time.time() - t0
             rate = upserted / elapsed if elapsed > 0 else 0
             eta = (n_total - upserted) / rate if rate > 0 else 0
-            print(f"    {upserted:,}/{n_total:,} ({rate:.0f} pts/sec, "
-                  f"ETA {eta/60:.1f} min)")
+            print(f"    {upserted:,}/{n_total:,} ({rate:.0f} pts/sec, ETA {eta / 60:.1f} min)")
             del points, t_vecs, i_vecs, g_slice
             offset += n_rg
         # re-enable HNSW indexing (was disabled during bulk upload). This
@@ -304,8 +307,8 @@ def main() -> int:
         client.update_collection(
             collection_name=COLLECTION,
             optimizers_config=OptimizersConfigDiff(
-                indexing_threshold=opt["final_indexing_threshold"],       # triggers HNSW build
-                memmap_threshold=opt["memmap_threshold"],                 # keep paging to disk
+                indexing_threshold=opt["final_indexing_threshold"],  # triggers HNSW build
+                memmap_threshold=opt["memmap_threshold"],  # keep paging to disk
                 max_optimization_threads=opt["max_optimization_threads"],  # cap CPU
             ),
         )
@@ -355,9 +358,11 @@ def main() -> int:
     except Exception:
         print("  MLflow log skipped (cluster down) — stats in index-build.stats.json")
 
-    print(f"\nSUMMARY: collection '{COLLECTION}' — {final_count:,} points, "
-          f"{n_partial_image:,} partial-image, {wall:.0f}s, "
-          f"{final_count/wall:.0f} pts/sec, ~{est_size_gb:.2f}GB")
+    print(
+        f"\nSUMMARY: collection '{COLLECTION}' — {final_count:,} points, "
+        f"{n_partial_image:,} partial-image, {wall:.0f}s, "
+        f"{final_count / wall:.0f} pts/sec, ~{est_size_gb:.2f}GB"
+    )
     print(f"  stats -> {STATS_OUT}")
     return 0
 

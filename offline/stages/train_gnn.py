@@ -156,7 +156,9 @@ def load_partition() -> tuple[pl.DataFrame, pl.DataFrame]:
     gap = enriched.join(products.select("asin"), on="asin", how="anti")
     dups = products.group_by("asin").len().filter(pl.col("len") > 1)
     if gap.height or dups.height:
-        raise RuntimeError(f"partition invalid: {gap.height} unassigned, {dups.height} double-assigned")
+        raise RuntimeError(
+            f"partition invalid: {gap.height} unassigned, {dups.height} double-assigned"
+        )
     n_cats = products["cat"].n_unique()
     if n_cats != 19:
         raise RuntimeError(f"expected 19 model categories, got {n_cats}")
@@ -164,7 +166,11 @@ def load_partition() -> tuple[pl.DataFrame, pl.DataFrame]:
 
 
 def build_graph(
-    cat: str, products: pl.DataFrame, edge_meta: pl.DataFrame, text_df: pl.DataFrame, device: torch.device
+    cat: str,
+    products: pl.DataFrame,
+    edge_meta: pl.DataFrame,
+    text_df: pl.DataFrame,
+    device: torch.device,
 ) -> tuple[list[str], torch.Tensor, torch.Tensor, torch.Tensor]:
     """(asins, x, train_edge_index, test_edge_index) for one category.
 
@@ -203,14 +209,18 @@ def recall_at_k(emb: torch.Tensor, test: torch.Tensor, k: int = RECALL_K) -> flo
             q = emb_h[q_idx[start : start + RECALL_CHUNK]]  # (C, 64)
             sim = q @ emb_h.T  # (C, N)
             sim = sim.scatter_(
-                1, q_idx[start : start + RECALL_CHUNK, None], torch.full_like(sim, -1e4, dtype=torch.float16)
+                1,
+                q_idx[start : start + RECALL_CHUNK, None],
+                torch.full_like(sim, -1e4, dtype=torch.float16),
             )
             topk = sim.topk(k, dim=1).indices
             hits += (topk == t_idx[start : start + RECALL_CHUNK, None]).any(1).sum().item()
     return hits / q_idx.numel()
 
 
-def train_category(cat: str, products: pl.DataFrame, edge_meta: pl.DataFrame, text_df: pl.DataFrame) -> dict:
+def train_category(
+    cat: str, products: pl.DataFrame, edge_meta: pl.DataFrame, text_df: pl.DataFrame
+) -> dict:
     from torch_geometric.data import Data
     from torch_geometric.loader import LinkNeighborLoader
 
@@ -221,8 +231,12 @@ def train_category(cat: str, products: pl.DataFrame, edge_meta: pl.DataFrame, te
     model = GraphSAGE().to(DEVICE)
     opt = torch.optim.Adam(model.parameters(), lr=LR)
     loader = LinkNeighborLoader(
-        data, num_neighbors=NUM_NEIGHBORS, batch_size=BATCH_SIZE, neg_sampling=NEG,
-        shuffle=True, num_workers=0,
+        data,
+        num_neighbors=NUM_NEIGHBORS,
+        batch_size=BATCH_SIZE,
+        neg_sampling=NEG,
+        shuffle=True,
+        num_workers=0,
     )
 
     torch.cuda.reset_peak_memory_stats()
@@ -297,10 +311,16 @@ def train(cats: list[str] | None) -> int:
         MODEL_PATH,
     )
     n = sum(m["nodes"] for m in per_cat.values())
-    slices = {c: {"nodes": m["nodes"], "train_edges": m["train_edges"], "test_edges": m["test_edges"]} for c, m in per_cat.items()}
+    slices = {
+        c: {"nodes": m["nodes"], "train_edges": m["train_edges"], "test_edges": m["test_edges"]}
+        for c, m in per_cat.items()
+    }
     total_min = sum(m["train_minutes"] for m in per_cat.values())
     (MODEL_DIR / "metrics.json").write_text(
-        json.dumps({"config": config(), "per_category": per_cat, "total_minutes": round(total_min, 2)}, indent=2)
+        json.dumps(
+            {"config": config(), "per_category": per_cat, "total_minutes": round(total_min, 2)},
+            indent=2,
+        )
     )
     (DATA / "graph").mkdir(exist_ok=True)
     TRAIN_SCHEMA.write_text(
@@ -319,9 +339,16 @@ def train(cats: list[str] | None) -> int:
     )
 
     recalls = [m["val_recall_at_10"] for m in per_cat.values() if m["val_recall_at_10"] is not None]
-    rc_str = f"mean recall@10 over {len(recalls)} categories: {sum(recalls)/len(recalls):.4f}" if recalls else "no test edges anywhere"
+    rc_str = (
+        f"mean recall@10 over {len(recalls)} categories: {sum(recalls) / len(recalls):.4f}"
+        if recalls
+        else "no test edges anywhere"
+    )
     print(f"\nmodel.pt: {MODEL_PATH} ({len(cats)} categories, {n:,} products covered)")
-    print(f"SUMMARY: trained {len(cats)} per-category GraphSAGE models, {rc_str}, total {total_min:.1f}m")
+    print(
+        f"SUMMARY: trained {len(cats)} per-category GraphSAGE models,"
+        f" {rc_str}, total {total_min:.1f}m"
+    )
     return 0
 
 
@@ -334,7 +361,9 @@ def embed(cats: list[str] | None) -> int:
     cats = cats or all_cats
     checkpoint = torch.load(MODEL_PATH, map_location=DEVICE)
     cfg = checkpoint["config"]
-    print(f"embedding {len(cats)}/{len(all_cats)} categories -> {GRAPH_OUT} on {DEVICE}", flush=True)
+    print(
+        f"embedding {len(cats)}/{len(all_cats)} categories -> {GRAPH_OUT} on {DEVICE}", flush=True
+    )
 
     frames: list[pl.DataFrame] = []
     t0 = time.time()
@@ -347,14 +376,18 @@ def embed(cats: list[str] | None) -> int:
         edge_index = torch.tensor(full, dtype=torch.long, device=DEVICE)
         data = Data(x=x.float(), edge_index=edge_index)
 
-        model = GraphSAGE(cfg["input_dim"], cfg["hidden_dim"], cfg["out_dim"], cfg["n_layers"]).to(DEVICE)
+        model = GraphSAGE(cfg["input_dim"], cfg["hidden_dim"], cfg["out_dim"], cfg["n_layers"]).to(
+            DEVICE
+        )
         model.load_state_dict(checkpoint["state_dicts"][cat])
         model.eval()
         with torch.no_grad():
             emb = F.normalize(model(data.x, data.edge_index), dim=-1).half()  # (N, 64) fp16
         rows = [(a, emb[i].cpu().numpy().tobytes()) for i, a in enumerate(asins)]
-        frames.append(pl.DataFrame({"asin": [r[0] for r in rows], "embedding": [r[1] for r in rows]}))
-        print(f"  {cat:6s} {len(asins):>7,} nodes embedded ({time.time()-t0:.1f}s)", flush=True)
+        frames.append(
+            pl.DataFrame({"asin": [r[0] for r in rows], "embedding": [r[1] for r in rows]})
+        )
+        print(f"  {cat:6s} {len(asins):>7,} nodes embedded ({time.time() - t0:.1f}s)", flush=True)
         del model, data, x, _train, _test, emb
         torch.cuda.empty_cache()
 
@@ -377,14 +410,21 @@ def embed(cats: list[str] | None) -> int:
         )
     )
     print(f"graph.parquet written: {GRAPH_OUT} ({result.height:,} rows x {OUT_DIM}-d fp16)")
-    print(f"SUMMARY: {result.height:,} products embedded, graph {OUT_DIM}-d fp16, normalized, {time.time()-t0:.1f}s")
+    print(
+        f"SUMMARY: {result.height:,} products embedded,"
+        f" graph {OUT_DIM}-d fp16, normalized, {time.time() - t0:.1f}s"
+    )
     return 0
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="GNN training / embedding (Story 2.5)")
-    parser.add_argument("--embed", action="store_true", help="run full-corpus inference instead of training")
-    parser.add_argument("--cats", default=None, help="comma-separated category ids (default: all 19)")
+    parser.add_argument(
+        "--embed", action="store_true", help="run full-corpus inference instead of training"
+    )
+    parser.add_argument(
+        "--cats", default=None, help="comma-separated category ids (default: all 19)"
+    )
     args = parser.parse_args()
     cats = args.cats.split(",") if args.cats else None
 

@@ -76,9 +76,16 @@ def _topo_id_for_file(stem: str) -> str:
     Verified: all 19 resolve, no collisions after normalization."""
     if stem in TOPO_IDS:
         return TOPO_IDS[stem]
+
     # Fallback: match against taxonomy depth-1 names via same normalization.
-    norm = lambda s: re.sub(r"[^a-z0-9]", "", s.replace("&", " and ").lower())
-    t1 = pl.read_parquet(TAXONOMY).filter(pl.col("depth") == 1).select(["category_id", "category_name"])
+    def norm(s: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", s.replace("&", " and ").lower())
+
+    t1 = (
+        pl.read_parquet(TAXONOMY)
+        .filter(pl.col("depth") == 1)
+        .select(["category_id", "category_name"])
+    )
     for r in t1.iter_rows(named=True):
         if norm(r["category_name"]) == norm(stem):
             return r["category_id"]
@@ -123,7 +130,7 @@ def main() -> int:
         n = edges.height
         per_cat[path.stem] = n
         frames.append(edges)
-        print(f"  {path.stem:28s} {n:>10,} edges  ({time.time()-t0:.1f}s)", flush=True)
+        print(f"  {path.stem:28s} {n:>10,} edges  ({time.time() - t0:.1f}s)", flush=True)
     if not frames:
         raise RuntimeError("no edges produced from any review file")
     all_edges = pl.concat(frames)
@@ -136,8 +143,9 @@ def main() -> int:
         train = sub.sample(fraction=TRAIN_FRAC, shuffle=True, seed=SPLIT_SEED)
         test = sub.join(train, on=["asin_a", "asin_b", "category_id"], how="anti")
         split_frames.append(
-            train.with_columns(pl.lit("train").alias("split"))
-            .vstack(test.with_columns(pl.lit("test").alias("split")))
+            train.with_columns(pl.lit("train").alias("split")).vstack(
+                test.with_columns(pl.lit("test").alias("split"))
+            )
         )
     result = pl.concat(split_frames).sort(["category_id", "asin_a", "asin_b"])
     result = result.select(["asin_a", "asin_b", "category_id", "split"])
@@ -150,7 +158,11 @@ def main() -> int:
         "columns": ["asin_a", "asin_b", "category_id", "split"],
         "rows": result.height,
         "categories": len(per_cat),
-        "edges_per_category": {"min": int(counts.min()), "mean": int(counts.mean()), "max": int(counts.max())},
+        "edges_per_category": {
+            "min": int(counts.min()),
+            "mean": int(counts.mean()),
+            "max": int(counts.max()),
+        },
         "train_rows": int(result.filter(pl.col("split") == "train").height),
         "test_rows": int(result.filter(pl.col("split") == "test").height),
         "split": {"seed": SPLIT_SEED, "train_frac": TRAIN_FRAC},
@@ -160,11 +172,17 @@ def main() -> int:
     train = schema["train_rows"]
     test = schema["test_rows"]
     print(f"\n  edges written: {EDGES_PATH} ({result.height:,} rows, {len(per_cat)} categories)")
-    print(f"  per-category edges: min={schema['edges_per_category']['min']:,} "
-          f"mean={schema['edges_per_category']['mean']:,} max={schema['edges_per_category']['max']:,}")
-    print(f"  split: train={train:,} ({train/(train+test):.1%}) test={test:,} "
-          f"({test/(train+test):.1%})  seed={SPLIT_SEED}")
-    print(f"SUMMARY: {result.height:,} edges across {len(per_cat)} categories, deduped, split 80/20")
+    print(
+        f"  per-category edges: min={schema['edges_per_category']['min']:,} "
+        f"mean={schema['edges_per_category']['mean']:,} max={schema['edges_per_category']['max']:,}"
+    )
+    print(
+        f"  split: train={train:,} ({train / (train + test):.1%}) test={test:,} "
+        f"({test / (train + test):.1%})  seed={SPLIT_SEED}"
+    )
+    print(
+        f"SUMMARY: {result.height:,} edges across {len(per_cat)} categories, deduped, split 80/20"
+    )
     return 0
 
 

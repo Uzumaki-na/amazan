@@ -21,8 +21,8 @@ Sources:
 
 Outputs (under Data(amazan)/mcauley/):
     filtered/{Cat}.parquet        per-category rows for our corpus ASINs
-    filtered_meta.parquet         concatenation (asin, main_category, categories, title, store, price, rating)
-    taxonomy/category_labels.parquet  category_id, category_name, parent_id, hierarchy_path, depth
+    filtered_meta.parquet         concatenation (asin, main_category, ...)
+    taxonomy/category_labels.parquet  category_id, category_name, ...
     progress.json                 resume checkpoint (done, votes)
 
 Raw meta files are kept on disk until the whole run finishes (resumable across
@@ -58,8 +58,26 @@ HF_RESOLVE = (
 # (category names contain ", " but never \x1f).
 SEP = "\x1f"
 
-KEEP_COLS = ["parent_asin", "main_category", "categories", "title", "store", "price", "average_rating", "rating_number"]
-OUT_COLS = ["asin", "main_category", "categories", "title", "store", "price", "average_rating", "rating_number"]
+KEEP_COLS = [
+    "parent_asin",
+    "main_category",
+    "categories",
+    "title",
+    "store",
+    "price",
+    "average_rating",
+    "rating_number",
+]
+OUT_COLS = [
+    "asin",
+    "main_category",
+    "categories",
+    "title",
+    "store",
+    "price",
+    "average_rating",
+    "rating_number",
+]
 
 # Numeric columns that carry Amazon's lone em-dash "—" as a missing-value
 # placeholder (verified: price does). Must be None'd before polars builds
@@ -128,14 +146,22 @@ def download(cat: str, dest: Path, expected: str) -> bool:
     # -C - resumes; -L follows the Xet redirect (fresh signature each attempt);
     # --retry covers transient network errors.
     for _ in range(3):
-        subprocess.run(["curl", "-sL", "-C", "-", "--retry", "5", "-o", str(dest), url], check=False)
+        subprocess.run(
+            ["curl", "-sL", "-C", "-", "--retry", "5", "-o", str(dest), url], check=False
+        )
         if dest.exists() and sha256(dest) == expected:
             return True
         dest.unlink(missing_ok=True)  # partial/corrupt -> restart from zero
     return False
 
 
-def filter_category(cat: str, src: Path, corpus_asins: set[str], asin_to_cid: dict[str, str], votes: dict[str, Counter]) -> int:
+def filter_category(
+    cat: str,
+    src: Path,
+    corpus_asins: set[str],
+    asin_to_cid: dict[str, str],
+    votes: dict[str, Counter],
+) -> int:
     """Stream meta JSONL -> keep corpus rows; cast per-cid votes on full paths.
 
     Each kept row votes for the McAuley path of that product's category_id.
@@ -178,7 +204,9 @@ def _norm_top(name: str) -> str:
     return "".join(c for c in name.replace("&", "and") if c.isalnum()).lower()
 
 
-def resolve(votes: dict[str, Counter], top_by_cid: dict[str, tuple[str, int]]) -> dict[str, list[str]]:
+def resolve(
+    votes: dict[str, Counter], top_by_cid: dict[str, tuple[str, int]]
+) -> dict[str, list[str]]:
     """Final cid -> full McAuley path.
 
     top_by_cid: cid -> (dominant top-level from asin2category, matched count).
@@ -213,7 +241,9 @@ def build_taxonomy(resolved: dict[str, list[str]]) -> pl.DataFrame:
     dtype (drop-in join key).
     """
     next_id = 1000
-    node: dict[tuple[str, ...], int] = {}  # prefix -> node id (cid id for cid paths, synthetic otherwise)
+    node: dict[
+        tuple[str, ...], int
+    ] = {}  # prefix -> node id (cid id for cid paths, synthetic otherwise)
     # pass 1: every cid's full path claims its own id — must precede synthetic
     # assignment so a path that is also another cid's proper prefix keeps the cid id
     for cid in sorted(resolved, key=int):
@@ -228,7 +258,15 @@ def build_taxonomy(resolved: dict[str, list[str]]) -> pl.DataFrame:
                 next_id += 1
 
     claimed = {tuple(resolved[cid]) for cid in resolved}
-    rows = [{"category_id": "0", "category_name": "All Products", "parent_id": None, "hierarchy_path": "All Products", "depth": 0}]
+    rows = [
+        {
+            "category_id": "0",
+            "category_name": "All Products",
+            "parent_id": None,
+            "hierarchy_path": "All Products",
+            "depth": 0,
+        }
+    ]
     # every cid is a leaf, even when multiple cids share the same full path
     for cid in sorted(resolved, key=int):
         path = tuple(resolved[cid])
@@ -254,7 +292,9 @@ def build_taxonomy(resolved: dict[str, list[str]]) -> pl.DataFrame:
                 "depth": len(prefix),
             }
         )
-    return pl.DataFrame(rows, schema=["category_id", "category_name", "parent_id", "hierarchy_path", "depth"])
+    return pl.DataFrame(
+        rows, schema=["category_id", "category_name", "parent_id", "hierarchy_path", "depth"]
+    )
 
 
 def load_corpus() -> tuple[set[str], dict[str, str], dict[str, tuple[str, int]]]:
@@ -284,11 +324,18 @@ def build_taxonomy_artifact(resolved: dict[str, list[str]]) -> None:
     taxonomy.write_parquet(out)
     nulls = taxonomy["category_name"].null_count()
     cids = len(resolved)
-    orphans = taxonomy.filter(pl.col("parent_id").is_not_null() & ~pl.col("parent_id").is_in(taxonomy["category_id"].to_list())).height
+    orphans = taxonomy.filter(
+        pl.col("parent_id").is_not_null()
+        & ~pl.col("parent_id").is_in(taxonomy["category_id"].to_list())
+    ).height
     print(f"taxonomy written: {out}")
     print(f"  {taxonomy.height} nodes, max depth {taxonomy['depth'].max()}")
     print(f"  {nulls} null names (must be 0)")
-    print(f"  SUMMARY: {cids} categories resolved, {taxonomy['depth'].max()} levels deep, {orphans} orphan children detected")
+    print(
+        f"  SUMMARY: {cids} categories resolved,"
+        f" {taxonomy['depth'].max()} levels deep,"
+        f" {orphans} orphan children detected"
+    )
     print(f"  depth distribution: {taxonomy['depth'].value_counts().sort('depth').to_dicts()}")
 
 
@@ -301,11 +348,16 @@ def build_only() -> None:
     """
     _, _, top_by_cid = load_corpus()
     progress = json.loads(PROGRESS.read_text()) if PROGRESS.exists() else {"done": [], "votes": {}}
-    votes: dict[str, Counter] = {cid: Counter(paths) for cid, paths in progress.get("votes", {}).items()}
+    votes: dict[str, Counter] = {
+        cid: Counter(paths) for cid, paths in progress.get("votes", {}).items()
+    }
     print(f"votes for {len(votes)}/{len(top_by_cid)} cids")
     resolved = resolve(votes, top_by_cid)
     unresolved = [c for c in top_by_cid if c not in resolved]
-    print(f"resolved {len(resolved)}/{len(top_by_cid)} category_ids; unresolved: {unresolved or 'none'}")
+    print(
+        f"resolved {len(resolved)}/{len(top_by_cid)} category_ids;"
+        f" unresolved: {unresolved or 'none'}"
+    )
     build_taxonomy_artifact(resolved)
 
 
@@ -316,14 +368,20 @@ def main() -> None:
 
     corpus_asins, asin_to_cid, top_by_cid = load_corpus()
     total_cids = len(top_by_cid)
-    print(f"corpus: {len(corpus_asins):,} products, {total_cids} category_ids, "
-          f"{sum(1 for t, n in top_by_cid.values() if n) } with >=1 McAuley match")
+    print(
+        f"corpus: {len(corpus_asins):,} products, {total_cids} category_ids, "
+        f"{sum(1 for t, n in top_by_cid.values() if n)} with >=1 McAuley match"
+    )
 
     progress = json.loads(PROGRESS.read_text()) if PROGRESS.exists() else {"done": [], "votes": {}}
     done = set(progress["done"])
-    votes: dict[str, Counter] = {cid: Counter(paths) for cid, paths in progress.get("votes", {}).items()}
+    votes: dict[str, Counter] = {
+        cid: Counter(paths) for cid, paths in progress.get("votes", {}).items()
+    }
     expected = fetch_sha256_map()
-    print(f"resume: {len(done)}/{len(DOWNLOAD_ORDER)} categories scanned, votes for {len(votes)} cids")
+    print(
+        f"resume: {len(done)}/{len(DOWNLOAD_ORDER)} categories scanned, votes for {len(votes)} cids"
+    )
 
     for cat in DOWNLOAD_ORDER:
         if cat in done:
@@ -331,7 +389,8 @@ def main() -> None:
         raw = RAW_DIR / f"meta_{cat}.jsonl"
         exp = expected.get(cat)
         if exp is None:
-            print(f"[skip] no sha256 for {cat}"); continue
+            print(f"[skip] no sha256 for {cat}")
+            continue
         print(f"[dl ] {cat}", flush=True)
         if not download(cat, raw, exp):
             print(f"[FAIL] {cat} download/verify failed after retries — stopping.")
@@ -340,7 +399,10 @@ def main() -> None:
         done.add(cat)
         progress = {"done": sorted(done), "votes": {cid: dict(ctr) for cid, ctr in votes.items()}}
         PROGRESS.write_text(json.dumps(progress, indent=2))
-        print(f"[ok ] {cat}: kept {kept:,} corpus rows | votes for {len(votes)}/{total_cids} cids", flush=True)
+        print(
+            f"[ok ] {cat}: kept {kept:,} corpus rows | votes for {len(votes)}/{total_cids} cids",
+            flush=True,
+        )
 
     # Resolve every cid to its dominant-top-level mode path
     resolved = resolve(votes, top_by_cid)
@@ -351,7 +413,9 @@ def main() -> None:
     parts = sorted(FILT_DIR.glob("*.parquet"))
     if parts:
         pl.concat([pl.read_parquet(p) for p in parts]).write_parquet(MC / "filtered_meta.parquet")
-        print(f"filtered_meta.parquet: {pl.read_parquet(MC / 'filtered_meta.parquet').height:,} rows")
+        print(
+            f"filtered_meta.parquet: {pl.read_parquet(MC / 'filtered_meta.parquet').height:,} rows"
+        )
 
     build_taxonomy_artifact(resolved)
 
