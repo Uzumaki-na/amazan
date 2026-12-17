@@ -12,6 +12,7 @@ import pytest
 import core.adapters.registry as registry
 from core.adapters import AdapterContainer, build_container
 from core.config import SharedConfig
+from core.config import schema as config_schema
 from core.ports.ann import ANNPort, ScoredCandidate
 from core.ports.encoder import EncoderPort
 from core.ports.reranker import RerankerPort
@@ -111,3 +112,26 @@ def test_yaml_tier_used_when_no_override(monkeypatch) -> None:
 def test_env_var_overrides_yaml_tier(monkeypatch) -> None:
     monkeypatch.setenv("DEPLOYMENT_TIER", "cpu")
     assert SharedConfig.create().deployment_tier == "cpu"
+
+
+def test_api_warmup_override_precedence(monkeypatch, tmp_path) -> None:
+    dotenv = tmp_path / ".env"
+    monkeypatch.setattr(config_schema, "_ENV_FILE", dotenv)
+    monkeypatch.delenv("API_WARMUP", raising=False)
+    assert SharedConfig.create().api_warmup == "all"
+
+    dotenv.write_text("API_WARMUP=image\n", encoding="utf-8")
+    assert SharedConfig.create().api_warmup == "image"
+
+    monkeypatch.setenv("API_WARMUP", "none")
+    assert SharedConfig.create().api_warmup == "none"
+
+
+def test_onnx_requires_cpu_tier(monkeypatch) -> None:
+    monkeypatch.setenv("SERVING_BACKEND", "onnx")
+    monkeypatch.setenv("DEPLOYMENT_TIER", "k3s-gpu")
+    with pytest.raises(ValueError, match="SERVING_BACKEND=onnx requires DEPLOYMENT_TIER=cpu"):
+        SharedConfig.create()
+
+    monkeypatch.setenv("DEPLOYMENT_TIER", "cpu")
+    assert SharedConfig.create().serving_backend == "onnx"

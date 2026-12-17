@@ -2,13 +2,15 @@
 
 import os
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 import yaml
 from dotenv import dotenv_values
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _ENV_FILE = Path(__file__).resolve().parent / ".env"
+_MODEL_DIR = Path(__file__).resolve().parents[2] / "Data(amazan)" / "models" / "serving"
 
 
 def load_shared_yaml() -> dict[str, Any]:
@@ -67,6 +69,7 @@ class SharedConfig(BaseSettings):
     image_pretrained: str = "dfn2b"
     reranker: str = "BAAI/bge-reranker-v2-m3"
     serving_backend: Literal["torch", "onnx"] = "torch"
+    serving_model_dir: Path = _MODEL_DIR
 
     # ── API startup (from YAML api:) ────────────────────────────
     api_warmup: Literal["none", "text", "image", "all"] = "all"
@@ -87,38 +90,29 @@ class SharedConfig(BaseSettings):
 
     @classmethod
     def create(cls) -> "SharedConfig":
-        """Factory: load static YAML defaults, then overlay env vars.
-
-        pydantic-settings gives init kwargs top priority, so the YAML tier is
-        passed explicitly — but a DEPLOYMENT_TIER env var (or a line in
-        core/config/.env) must still win to satisfy the tier-switch AC
-        (swap tiers by config alone, no code change). Hence the manual probe.
-        """
+        """Load YAML defaults with explicit overrides for runtime controls."""
         raw = load_shared_yaml()
         q = raw.get("qdrant", {})
         s = raw.get("search", {})
 
-        yaml_tier = raw.get("deployment", {}).get("tier", "k3s-gpu")
-        env_tier = os.environ.get("DEPLOYMENT_TIER") or dotenv_values(_ENV_FILE).get(
-            "DEPLOYMENT_TIER"
-        )
-        env_backend = os.environ.get("SERVING_BACKEND") or dotenv_values(_ENV_FILE).get(
-            "SERVING_BACKEND"
-        )
-        # same precedence trap: init kwargs outrank QDRANT_EMBEDDED_PATH env
-        env_embedded = os.environ.get("QDRANT_EMBEDDED_PATH") or dotenv_values(_ENV_FILE).get(
-            "QDRANT_EMBEDDED_PATH"
-        )
+        dotenv = dotenv_values(_ENV_FILE)
+
+        def override(name: str, default: str) -> str:
+            return os.environ.get(name) or dotenv.get(name) or default
 
         return cls(
-            deployment_tier=env_tier or yaml_tier,
+            deployment_tier=override(
+                "DEPLOYMENT_TIER", raw.get("deployment", {}).get("tier", "k3s-gpu")
+            ),
             text_encoder=raw.get("models", {}).get("text_encoder", "BAAI/bge-m3"),
             image_encoder=raw.get("models", {}).get("image_encoder", "ViT-B-16"),
             image_pretrained=raw.get("models", {}).get("image_pretrained", "dfn2b"),
             reranker=raw.get("models", {}).get("reranker", "BAAI/bge-reranker-v2-m3"),
-            serving_backend=env_backend or raw.get("serving", {}).get("backend", "torch"),
-            qdrant_embedded_path=env_embedded or q.get("embedded_path", ""),
-            api_warmup=raw.get("api", {}).get("warmup", "all"),
+            serving_backend=override(
+                "SERVING_BACKEND", raw.get("serving", {}).get("backend", "torch")
+            ),
+            qdrant_embedded_path=override("QDRANT_EMBEDDED_PATH", q.get("embedded_path", "")),
+            api_warmup=override("API_WARMUP", raw.get("api", {}).get("warmup", "all")),
             qdrant_collection=q.get("collection", "amazan-products"),
             text_dense_dims=q.get("vectors", {}).get("text_dense", {}).get("dims", 1024),
             image_dims=q.get("vectors", {}).get("image", {}).get("dims", 512),
@@ -130,6 +124,12 @@ class SharedConfig(BaseSettings):
             confidence_threshold=s.get("confidence_threshold", 0.65),
             rerank_top_k=s.get("rerank_top_k", 50),
         )
+
+    @model_validator(mode="after")
+    def validate_serving_backend(self) -> Self:
+        if self.serving_backend == "onnx" and self.deployment_tier != "cpu":
+            raise ValueError("SERVING_BACKEND=onnx requires DEPLOYMENT_TIER=cpu")
+        return self
 
     @property
     def is_k3s_gpu(self) -> bool:

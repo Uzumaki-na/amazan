@@ -24,6 +24,7 @@ uv.lock
 # OS
 .DS_Store
 Thumbs.db
+desktop.ini
 
 # amazan-specific
 .bmad-loop/runs/

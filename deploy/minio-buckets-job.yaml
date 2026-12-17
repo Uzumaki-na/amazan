@@ -10,11 +10,13 @@ spec:
       restartPolicy: Never
       containers:
         - name: mc
-          image: minio/mc
+          image: docker.io/pgsty/mc:latest
+          imagePullPolicy: IfNotPresent
           command:
             - /bin/sh
             - -c
             - |
+              set -e
               mc alias set amazan http://minio.amazan-infra.svc.cluster.local:9000 \
                 "$(cat /mnt/secrets/rootUser)" "$(cat /mnt/secrets/rootPassword)"
               mc mb amazan/amazan-data --ignore-existing

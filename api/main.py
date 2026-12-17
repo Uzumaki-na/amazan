@@ -80,7 +80,7 @@ def create_app(config: SharedConfig | None = None) -> FastAPI:
                 )
                 raise RuntimeError(f"Qdrant unreachable at startup: {exc}") from exc
 
-        # 2) warm-load models (Stories 3.3-3.5 ACs); api.warmup in shared.yaml
+        # 2) Warm-load staged models according to api.warmup / API_WARMUP.
         if cfg.api_warmup != "none":
             warm = getattr(container.encoder, "warmup", None)
             if callable(warm):

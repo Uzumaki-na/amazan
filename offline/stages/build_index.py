@@ -233,7 +233,12 @@ def main() -> int:
     del perm
 
     cfg = _shared_yaml()
-    client = QdrantClient(url=QDRANT_URL, timeout=120)
+    client = QdrantClient(
+    url=QDRANT_URL,
+    grpc_port=6334,
+    prefer_grpc=True,
+    timeout=120,
+    )
     n_partial_image = 0
     try:
         print(f"  creating collection '{COLLECTION}' (idempotent recreate)")

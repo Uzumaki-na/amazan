@@ -35,9 +35,11 @@ import asyncio
 import logging
 import math
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import numpy as np
 
+from core.adapters.model_files import local_hub_file, local_transformers_model
 from core.config import SharedConfig
 from core.ports.encoder import EncoderPort
 
@@ -51,25 +53,35 @@ _ONNX_DIR = Path(__file__).resolve().parents[2] / "Data(amazan)" / "models" / "o
 
 
 class _TorchTextBackend:
-    """Eager torch path — the original Story 3.3 mechanism."""
+    """Eager torch path — direct AutoModel + tokenizer (no FlagEmbedding.encode() overhead)."""
 
     label = "bge-m3 torch"
 
     def __init__(self, name: str, *, use_fp16: bool, device: str) -> None:
-        from FlagEmbedding import BGEM3FlagModel
+        from transformers import AutoModel, AutoTokenizer
 
-        self.model = BGEM3FlagModel(name, use_fp16=use_fp16, device=device)
+        self.tokenizer = AutoTokenizer.from_pretrained(name, local_files_only=True)
+        model = AutoModel.from_pretrained(name, local_files_only=True)
+        if use_fp16:
+            model = model.half()
+        self.model = model.to(device).eval()
+        self.device = device
 
     def encode_texts(self, texts: list[str]) -> np.ndarray:
-        out = self.model.encode(
+        import torch
+        import torch.nn.functional as F
+
+        inputs = self.tokenizer(
             texts,
-            batch_size=1,  # hot path: single query
+            padding=True,
+            truncation=True,
             max_length=TEXT_MAX_LENGTH,
-            return_dense=True,
-            return_sparse=False,
-            return_colbert_vecs=False,
-        )
-        return np.asarray(out["dense_vecs"])
+            return_tensors="pt",
+        ).to(self.device)
+        with torch.inference_mode():
+            cls = self.model(**inputs, return_dict=True).last_hidden_state[:, 0]
+            dense = F.normalize(cls.float(), p=2, dim=-1)
+        return dense.cpu().numpy()
 
 
 class _OnnxTextBackend:
@@ -81,7 +93,7 @@ class _OnnxTextBackend:
         import onnxruntime as ort
         from transformers import AutoTokenizer
 
-        self.tokenizer = AutoTokenizer.from_pretrained(name)
+        self.tokenizer = AutoTokenizer.from_pretrained(name, local_files_only=True)
         self.session = ort.InferenceSession(
             str(_ONNX_DIR / "bge-m3-text.onnx"), providers=["CPUExecutionProvider"]
         )
@@ -152,6 +164,8 @@ class MultimodalEncoder(EncoderPort):
         """Eagerly load model(s); called from the app lifespan at startup."""
         if modalities in ("text", "all"):
             model = await self._ensure_text_model()
+            # FlagEmbedding moves the model to its target device on the first encode.
+            await asyncio.to_thread(model.encode_texts, ["warmup"])
             logger.info("text encoder warm: %s (%s)", model.label, self._dtype)
         if modalities in ("image", "all"):
             await self._ensure_image_model()
@@ -170,11 +184,10 @@ class MultimodalEncoder(EncoderPort):
         return self._image_model
 
     def _load_text_model(self):
+        name = local_transformers_model(self._config.serving_model_dir, self._config.text_encoder)
         if self._config.serving_backend == "onnx":
-            return _OnnxTextBackend(self._config.text_encoder)
-        return _TorchTextBackend(
-            self._config.text_encoder, use_fp16=self._dtype == "fp16", device=self._device
-        )
+            return _OnnxTextBackend(name)
+        return _TorchTextBackend(name, use_fp16=self._dtype == "fp16", device=self._device)
 
     def _load_image_model(self):
         # Same mechanism as the offline embed_images stage (Story 2.4):
@@ -184,6 +197,43 @@ class MultimodalEncoder(EncoderPort):
         import open_clip
 
         arch, pretrained = self._config.image_encoder, self._config.image_pretrained
+        if arch.startswith("hf-hub:"):
+            repo = arch.removeprefix("hf-hub:")
+            config = local_hub_file(self._config.serving_model_dir, repo, "open_clip_config.json")
+            if config is None:
+                raise FileNotFoundError(f"No local open_clip_config.json for {repo}")
+            arch = f"local-dir:{config.parent}"
+
+        preprocess = open_clip.get_pretrained_cfg(arch.replace("/", "-"), pretrained)
+        checkpoint = Path(pretrained)
+        hub = preprocess.get("hf_hub")
+        if hub:
+            repo, _, filename = hub.rpartition("/")
+            filename = filename or "open_clip_pytorch_model.bin"
+            safe_name = (
+                "open_clip_model.safetensors"
+                if filename == "open_clip_pytorch_model.bin"
+                else Path(filename).with_suffix(".safetensors").name
+            )
+            for name in dict.fromkeys((safe_name, filename)):
+                local = local_hub_file(self._config.serving_model_dir, repo, name)
+                if local is not None:
+                    checkpoint = local
+                    break
+        elif preprocess.get("url"):
+            filename = Path(urlsplit(preprocess["url"]).path).name
+            checkpoint = self._config.serving_model_dir / filename
+            if not checkpoint.is_file():
+                checkpoint = Path.home() / ".cache" / "clip" / filename
+        elif preprocess.get("file"):
+            checkpoint = Path(preprocess["file"])
+        if not (checkpoint.is_file() or arch.startswith("local-dir:")):
+            raise FileNotFoundError(
+                f"No local checkpoint for OpenCLIP {arch}/{pretrained}. "
+                "Run python -m core.config.stage_models or set models.image_pretrained "
+                "to a local checkpoint."
+            )
+
         logger.info(
             "loading open_clip %s/%s (device=%s, fp16=%s)...",
             arch,
@@ -191,8 +241,15 @@ class MultimodalEncoder(EncoderPort):
             self._device,
             self._dtype == "fp16",
         )
-        model, _, transform = open_clip.create_model_and_transforms(
-            arch, pretrained=pretrained, device=self._device, force_quick_gelu=True
+        model, transform = open_clip.create_model_from_pretrained(
+            arch,
+            pretrained=str(checkpoint.resolve()),
+            device=self._device,
+            force_quick_gelu=True,
+            image_mean=preprocess.get("mean"),
+            image_std=preprocess.get("std"),
+            image_interpolation=preprocess.get("interpolation"),
+            image_resize_mode=preprocess.get("resize_mode"),
         )
         if self._dtype == "fp16":
             model = model.half()

@@ -22,12 +22,15 @@ spec:
             - /bin/sh
             - -c
             - |
-              pip install -q mlflow==3.14.0 psycopg2-binary boto3 minio-sdk 2>&1 | tail -5
-              mlflow server \
+              set -e
+              echo "Installing MLflow dependencies..."
+              pip install --no-cache-dir mlflow==3.14.0 "psycopg[binary]" boto3 minio-sdk
+              echo "Starting MLflow server..."
+              exec mlflow server \
                 --host 0.0.0.0 \
                 --port 5000 \
                 --workers 2 \
-                --backend-store-uri postgresql://$PG_USER:$PG_PASSWORD@$PG_HOST:5432/$PG_DATABASE \
+                --backend-store-uri postgresql+psycopg://$PG_USER:$PG_PASSWORD@$PG_HOST:5432/$PG_DATABASE \
                 --default-artifact-root s3://amazan-mlflow/ \
                 --artifacts-destination s3://amazan-mlflow/
           env:
@@ -55,6 +58,14 @@ spec:
               value: us-east-1
           ports:
             - containerPort: 5000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
           resources:
             requests:
               memory: 512Mi

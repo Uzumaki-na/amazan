@@ -45,6 +45,10 @@ RUN pip install --no-cache-dir \
     pyyaml==6.0.3 \
     qdrant-client==1.19.0
 
+WORKDIR /build
+COPY core/ /build/core/
+RUN SERVING_MODEL_DIR=/serving-models python -m core.config.stage_models
+
 FROM python:3.12-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -59,6 +63,7 @@ WORKDIR /app
 # Workspace packages (serving code only — offline/ stays out of the image)
 COPY core/ /app/core/
 COPY api/ /app/api/
+COPY --from=builder /serving-models /app/serving-models
 
 # Pre-built embedded Qdrant index (Tier-1 data path). Managed hosts run the
 # container as a non-root uid; the local-mode engine needs write access for
@@ -67,7 +72,7 @@ COPY --chown=1000:1000 deploy/hf-spaces/embedded-index /app/embedded-index
 
 ENV DEPLOYMENT_TIER=cpu \
     QDRANT_EMBEDDED_PATH=/app/embedded-index \
-    HF_HOME=/tmp/hf-home \
+    SERVING_MODEL_DIR=/app/serving-models \
     PYTHONUNBUFFERED=1
 
 EXPOSE 7860

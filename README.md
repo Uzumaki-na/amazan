@@ -245,16 +245,18 @@ Credentials come from `.env` (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`). Por
 # Default (light) env
 uv sync
 uv run ruff check .
-uv run pytest core/tests/test_registry.py     # only test that runs here
+uv run pytest                                  # light config and registry tests
 uv run python core/config/verify_env.py
 
 # ML env — always via explicit path, never `uv run`
-.venv-ml\Scripts\python.exe -m pytest core/tests api/tests -q
+.venv-ml\Scripts\python.exe -m core.config.stage_models
+.venv-ml\Scripts\python.exe -m pytest core/tests api/tests offline/tests -q
 .venv-ml\Scripts\python.exe -m uvicorn api.main:app --port 8000          # GPU tier
 $env:DEPLOYMENT_TIER="cpu"; .venv-ml\Scripts\python.exe -m uvicorn api.main:app --port 8000
 ```
 
-> `uv run pytest` (no path) fails on `api/tests/conftest.py` (`qdrant_client` skipped) and `offline/tests/test_evaluate.py` (`numpy` missing) — expected. Use `.venv-ml` for those.
+The root pytest command defaults to the light suite. Pass the ML suite paths
+explicitly with `.venv-ml` to run the API, encoder, reranker, and evaluation tests.
 
 ---
 
@@ -302,7 +304,16 @@ uv run dvc push / uv run dvc pull   # sync with s3://amazan-data
 
 Schemas: `api/schemas.py` (`SearchRequest`, `ProductOut`, `SimilarParams`, `ExplainResponse`, `SortKey`, `SimilarAxis`). DI boundary: `api/deps.py` (routers depend on ports, never adapter classes). Tier wiring: `core/adapters/registry.py` (`build_container`) — GPU = server Qdrant + cuda fp16 + rerank top-50, CPU = embedded Qdrant + cpu fp32 + top-20 (+ `onnx` backend via `SERVING_BACKEND=onnx`).
 
+Stage the pinned BGE-M3, CLIP, and reranker files before the first run. The
+default directory is `Data(amazan)/models/serving`. `SERVING_MODEL_DIR` changes it
+for both staging and serving. The API can also use local Hugging Face cache
+entries. Set `API_WARMUP` to `none`, `text`, `image`, or `all` in the process
+environment or `core/config/.env`. With `none`, models load on the first request
+that needs them. `SERVING_BACKEND=onnx` requires `DEPLOYMENT_TIER=cpu` and the
+existing ONNX exports.
+
 ```powershell
+.venv-ml\Scripts\python.exe -m core.config.stage_models
 # needs Qdrant reachable; fails fast with CRITICAL log if not (Tier 0)
 .venv-ml\Scripts\python.exe -m uvicorn api.main:app --port 8000
 curl -s http://localhost:8000/health
@@ -323,8 +334,8 @@ uv sync
 uv run ruff check .
 
 # Run tests — see "Python Environments" above for which env runs what
-uv run pytest core/tests/test_registry.py
-.venv-ml\Scripts\python.exe -m pytest core/tests api/tests -q
+uv run pytest
+.venv-ml\Scripts\python.exe -m pytest core/tests api/tests offline/tests -q
 
 # Start API server locally (not in k8s) — ML env, needs Qdrant
 .venv-ml\Scripts\python.exe -m uvicorn api.main:app --port 8000
@@ -357,7 +368,6 @@ amazan/
 ├── web/                # Frontend — Epic 4/5 backlog; only static HTML prototypes in web/prototypes/ today
 ├── deploy/             # k8s manifests (mlflow, minio-buckets) + runbook.md (Epics 1 master runbook, steps 1-10)
 ├── dvc.yaml / dvc.lock # 9-stage offline DAG (see "Offline Pipeline" above)
-├── charts/             # Helm charts
 ├── _bmad-output/       # Planning artifacts (epics, specs, PRDs)
 │   ├── planning-artifacts/
 │   └── implementation-artifacts/
@@ -375,9 +385,22 @@ See [`_bmad-output/implementation-artifacts/sprint-status.yaml`](_bmad-output/im
 |------|--------|---------|
 | 1 — Infra Foundation | 🔄 in-progress (KFP/KServe 1.6 deferred) | 1.1✅ 1.2✅ 1.3✅ 1.4✅ 1.5✅ 1.6🔄 1.7✅ |
 | 2 — Offline Pipeline | ✅ done | 2.1✅ 2.2✅ 2.3✅ 2.4✅ 2.5✅ 2.6✅ 2.7✅ |
-| 3 — Search & Explain API | ✅ done (p95 194ms ≤ 300ms NFR PASS) | 3.1✅ 3.2✅ 3.3✅ 3.4✅ 3.5✅ 3.6✅ 3.7✅ 3.8✅ 3.9✅ 3.10✅ |
+| 3 — Search & Explain API | ✅ done (`p95 251ms ≤ 300ms` NFR-S1 PASS, 92 tests green) | 3.1✅ 3.2✅ 3.3✅ 3.4✅ 3.5✅ 3.6✅ 3.7✅ 3.8✅ 3.9✅ 3.10✅ |
 | 4 — Search Web UI | 📋 backlog (only `web/prototypes/*.html` explorations) | 4.1-4.10 |
 | 5 — The Ride | 📋 backlog | 5.1-5.5 |
+
+---
+
+## Verified Benchmarks & Evaluation
+
+- **Index & Corpus (`amazan-products`):** `1,356,431` products across `19` categories (`1,356,431` text `1024-d` + `1,356,205` image `512-d` + `1,356,431` graph `64-d` = `4,069,067` indexed vectors in Qdrant, `~8.08 GB`).
+- **Retrieval Quality ([`Data(amazan)/eval/eval_report.md`](Data(amazan)/eval/eval_report.md), 500 held-out co-purchase queries, top-50 pool):**
+  - `1. Lexical TF-IDF Baseline`: `0.0178` nDCG@10 | `0.0178` Recall@10 | `0.0332` MRR@10
+  - `2. Dense (BGE-M3 1024-d)`: `0.0190` nDCG@10 (`+6.4%` vs TF-IDF) | `0.0189` Recall@10 | `0.0373` MRR@10
+  - `3. Dense + Rerank (BGE-Reranker-v2-M3)`: `0.0077` nDCG@10 (`-56.6%` vs TF-IDF) | `0.0082` Recall@10 | `0.0151` MRR@10
+  - `4. Dense + GNN (GraphSAGE Fusion, no reranker)`: **`0.0333` nDCG@10 (`+86.8%` vs TF-IDF, `+75.3%` vs Dense BGE-M3)** | **`0.0326` Recall@10** | **`0.0642` MRR@10**
+  - `5. Dense + GNN + Rerank`: `0.0139` nDCG@10 | `0.0146` Recall@10 | `0.0306` MRR@10 *(relevance cross-encoder demotes complementary co-purchase items, validating why `/api/v1/similar?axis=bought-together` skips reranking)*
+- **Serving Latency (`k3s-gpu`, RTX 4050 6 GB, N=100 warm sequential text searches):** `min 163.5 ms` | `p50 200.0 ms` | **`p95 251.0 ms`** (`≤ 300 ms` NFR-S1 PASS) | `p99 272.0 ms` | `max 281.8 ms` | `~2.45 GB` VRAM.
 
 ---
 

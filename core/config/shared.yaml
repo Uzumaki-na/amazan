@@ -59,7 +59,7 @@ models:
   image_pretrained: dfn2b          # open_clip checkpoint (QuickGELU variant)
 
 serving:
-  # Query-side model runtime: "torch" (eager PyTorch, default) or "onnx"
+  # Query-side model runtime: "torch" (eager PyTorch, default) or CPU-tier "onnx"
   # (onnxruntime sessions over Data(amazan)/models/onnx exports; reranker
   # runs the parity-gated int8 build, bge-m3 runs fp32 — int8 failed the
   # 0.999 cosine gate at 0.983). Env override: SERVING_BACKEND.
@@ -67,7 +67,7 @@ serving:
 
 api:
   # Warm-load encoder models at app startup so the first query pays no
-  # cold-start (Stories 3.3/3.4 AC). "none" for tests / cold-tolerant runs.
+  # cold-start (Stories 3.3/3.4 AC). Env override: API_WARMUP.
   warmup: all
 
 mlflow:

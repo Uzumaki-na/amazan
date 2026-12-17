@@ -36,6 +36,7 @@ import logging
 from dataclasses import replace
 from pathlib import Path
 
+from core.adapters.model_files import local_transformers_model
 from core.config import SharedConfig
 from core.ports.ann import ScoredCandidate
 from core.ports.reranker import RerankerPort
@@ -58,7 +59,7 @@ class _TorchScorer:
         import torch
 
         scores: list[float] = []
-        with torch.no_grad():
+        with torch.inference_mode():
             for i in range(0, len(pairs), batch_size):
                 chunk = pairs[i : i + batch_size]
                 inputs = self.tokenizer(
@@ -82,7 +83,7 @@ class _OrtScorer:
         import onnxruntime as ort
         from transformers import AutoTokenizer
 
-        self.tokenizer = AutoTokenizer.from_pretrained(name)
+        self.tokenizer = AutoTokenizer.from_pretrained(name, local_files_only=True)
         self.session = ort.InferenceSession(
             str(_ONNX_DIR / "reranker-int8.onnx"), providers=["CPUExecutionProvider"]
         )
@@ -171,19 +172,19 @@ class BGERerankerAdapter(RerankerPort):
         return self._scorer
 
     def _load_scorer(self):
+        name = local_transformers_model(self._config.serving_model_dir, self._config.reranker)
         if self._config.serving_backend == "onnx":
-            return _OrtScorer(self._config.reranker)
+            return _OrtScorer(name)
         from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-        name = self._config.reranker
         logger.info(
-            "loading %s (device=%s, fp16=%s) from HF cache...",
+            "loading %s (device=%s, fp16=%s)...",
             name,
             self._device,
             self._dtype == "fp16",
         )
-        tokenizer = AutoTokenizer.from_pretrained(name)
-        model = AutoModelForSequenceClassification.from_pretrained(name)
+        tokenizer = AutoTokenizer.from_pretrained(name, local_files_only=True)
+        model = AutoModelForSequenceClassification.from_pretrained(name, local_files_only=True)
         if self._dtype == "fp16":
             model = model.half()
         return _TorchScorer(tokenizer, model.to(self._device).eval())

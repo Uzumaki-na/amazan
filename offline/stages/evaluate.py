@@ -2,7 +2,7 @@
 
 Measures retrieval quality on the held-out bought-together test slice (from Story 2.3)
 across 4 progressive retrieval pipelines:
-  1. BM25 Baseline (Lexical TF-IDF title matching)
+  1. Lexical TF-IDF Baseline (TfidfVectorizer cosine/dot-product matching)
   2. Dense ANN (BGE-M3 1024-d dense text vectors)
   3. Dense + Rerank (BGE-M3 + BGE-Reranker-v2-m3 top-K)
   4. Dense + GNN + Rerank (BGE-M3 + GraphSAGE 64-d fusion + BGE-Reranker-v2-M3)
@@ -43,6 +43,11 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.adapters.model_files import local_transformers_model  # noqa: E402
+
 DATA = ROOT / "Data(amazan)"
 EDGES_PATH = DATA / "graph" / "bought-together-edges.parquet"
 ENRICHED_PATH = DATA / "features" / "enriched.parquet"
@@ -52,6 +57,12 @@ EVAL_DIR = DATA / "eval"
 SHARED_YAML = ROOT / "core" / "config" / "shared.yaml"
 
 RERANKER_NAME = "BAAI/bge-reranker-v2-m3"
+
+
+def _resolve_reranker_path() -> str:
+    """Resolve reranker from local staging dir / HF cache without hitting the Hub."""
+    model_dir = Path(os.environ.get("SERVING_MODEL_DIR", str(DATA / "models" / "serving")))
+    return local_transformers_model(model_dir, RERANKER_NAME)
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 TOP_K = 10
@@ -160,14 +171,14 @@ def _topk_from_sims(
     return out
 
 
-def evaluate_bm25(
+def evaluate_tfidf(
     sampled_queries: list[str],
     asin_to_title: dict[str, str],
     all_asins: list[str],
     candidate_k: int,
 ) -> dict[str, dict[str, float]]:
-    """Stage 1: Lexical TF-IDF / BM25 baseline retrieval."""
-    print("\n[Stage 1/4] Running BM25 / Lexical baseline evaluation...", flush=True)
+    """Stage 1: Lexical TF-IDF baseline retrieval."""
+    print("\n[Stage 1/5] Running Lexical TF-IDF baseline evaluation...", flush=True)
     t0 = time.time()
 
     asin_to_idx = {a: i for i, a in enumerate(all_asins)}
@@ -186,8 +197,11 @@ def evaluate_bm25(
             top = top[np.argsort(-scores[b, top])]
             run_dict[q_asin] = {all_asins[j]: float(scores[b, j]) for j in top}
 
-    print(f"BM25 baseline complete in {time.time() - t0:.1f}s")
+    print(f"Lexical TF-IDF baseline complete in {time.time() - t0:.1f}s")
     return run_dict
+
+
+evaluate_bm25 = evaluate_tfidf  # backward-compatible alias
 
 
 def evaluate_dense(
@@ -232,7 +246,7 @@ def _score_pairs_onnx(pairs: list[list[str]], batch_size: int = 50) -> list[floa
         import onnxruntime as ort
         from transformers import AutoTokenizer
 
-        _ORT_STATE["tokenizer"] = AutoTokenizer.from_pretrained(RERANKER_NAME)
+        _ORT_STATE["tokenizer"] = AutoTokenizer.from_pretrained(_resolve_reranker_path())
         path = (
             Path(__file__).resolve().parents[2]
             / "Data(amazan)"
@@ -302,18 +316,15 @@ def _rerank_top_candidates(
     return run_dict
 
 
-def evaluate_dense_gnn_rerank(
+def evaluate_dense_gnn(
     sampled_queries: list[str],
     all_asins: list[str],
     text_embeddings: torch.Tensor,
     graph_embeddings: torch.Tensor,
-    asin_to_title: dict[str, str],
-    tokenizer: AutoTokenizer,
-    reranker_model: AutoModelForSequenceClassification,
     candidate_k: int,
-) -> dict[str, dict[str, float]]:
-    """Stage 4: Dense + GraphSAGE Fusion + BGE-Reranker-v2-M3."""
-    print("\n[Stage 4/4] Running Dense + GNN Fusion + Reranking...", flush=True)
+) -> tuple[dict[str, dict[str, float]], dict[str, list[tuple[str, float]]]]:
+    """Stage 4: Dense + GraphSAGE Fusion (no reranker)."""
+    print("\n[Stage 4/5] Running Dense + GNN Fusion (no reranker)...", flush=True)
     t0 = time.time()
 
     asin_to_idx = {a: i for i, a in enumerate(all_asins)}
@@ -321,6 +332,7 @@ def evaluate_dense_gnn_rerank(
         [asin_to_idx[q] for q in sampled_queries], dtype=torch.long, device=DEVICE
     )
 
+    run_dict: dict[str, dict[str, float]] = {}
     top_candidates: dict[str, list[tuple[str, float]]] = {}
     batch_size = 64
     alpha = 0.35  # text (0.65) + graph (0.35) fusion
@@ -331,12 +343,32 @@ def evaluate_dense_gnn_rerank(
             sim_graph = graph_embeddings[batch_idx] @ graph_embeddings.T
             sim_fused = (1.0 - alpha) * sim_text + alpha * sim_graph
             del sim_text, sim_graph
-            top_candidates.update(
-                _topk_from_sims(
-                    sim_fused, batch_idx, sampled_queries, all_asins, candidate_k, start
-                )
-            )
+            for q_asin, cands in _topk_from_sims(
+                sim_fused, batch_idx, sampled_queries, all_asins, candidate_k, start
+            ).items():
+                top_candidates[q_asin] = cands
+                run_dict[q_asin] = dict(cands)
 
+    print(f"Dense + GNN complete in {time.time() - t0:.1f}s")
+    return run_dict, top_candidates
+
+
+def evaluate_dense_gnn_rerank(
+    sampled_queries: list[str],
+    all_asins: list[str],
+    text_embeddings: torch.Tensor,
+    graph_embeddings: torch.Tensor,
+    asin_to_title: dict[str, str],
+    tokenizer: AutoTokenizer,
+    reranker_model: AutoModelForSequenceClassification,
+    candidate_k: int,
+) -> dict[str, dict[str, float]]:
+    """Stage 5: Dense + GraphSAGE Fusion + BGE-Reranker-v2-M3."""
+    _, top_candidates = evaluate_dense_gnn(
+        sampled_queries, all_asins, text_embeddings, graph_embeddings, candidate_k
+    )
+    print("\n[Stage 5/5] Reranking Dense + GNN candidates...", flush=True)
+    t0 = time.time()
     run_dict = _rerank_top_candidates(
         sampled_queries, top_candidates, asin_to_title, tokenizer, reranker_model
     )
@@ -346,18 +378,22 @@ def evaluate_dense_gnn_rerank(
 
 def _key_findings(uplift: list[dict]) -> list[str]:
     """Data-driven findings — direction is read off the numbers, never asserted."""
-    dense, rerank, gnn = uplift[1], uplift[2], uplift[3]
+    dense, rerank = uplift[1], uplift[2]
     best_text = max(u["ndcg@10"] for u in uplift[:3])
+    has_gnn_only = len(uplift) >= 5
+    gnn_only = uplift[3] if has_gnn_only else None
+    gnn = uplift[4] if has_gnn_only else uplift[3]
 
-    if dense["delta_vs_bm25_ndcg"] > 0:
+    dense_delta = dense.get("delta_vs_tfidf_ndcg", dense.get("delta_vs_bm25_ndcg", 0.0))
+    if dense_delta > 0:
         dense_line = (
-            f"- **Dense (BGE-M3) vs BM25**: nDCG@10 {dense['delta_vs_bm25_ndcg']:+.4f} "
+            f"- **Dense (BGE-M3) vs TF-IDF**: nDCG@10 {dense_delta:+.4f} "
             f"({dense['total_uplift_pct']:+.1f}%) — semantic title vectors outperform "
             "lexical matching."
         )
     else:
         dense_line = (
-            f"- **Dense (BGE-M3) vs BM25**: nDCG@10 {dense['delta_vs_bm25_ndcg']:+.4f} "
+            f"- **Dense (BGE-M3) vs TF-IDF**: nDCG@10 {dense_delta:+.4f} "
             f"({dense['total_uplift_pct']:+.1f}%) — dense retrieval does not beat lexical matching "
             "on this split."
         )
@@ -375,22 +411,39 @@ def _key_findings(uplift: list[dict]) -> list[str]:
             f"({rerank['uplift_vs_prev_pct']:+.1f}%) — reranking sharpens the top-10 ordering."
         )
 
+    lines = [dense_line, rerank_line]
+
+    if gnn_only is not None:
+        gnn_only_base = gnn_only.get(
+            "delta_vs_tfidf_ndcg", gnn_only.get("delta_vs_bm25_ndcg", 0.0)
+        )
+        gnn_only_delta = gnn_only["ndcg@10"] - best_text
+        rerank_on_gnn = gnn["ndcg@10"] - gnn_only["ndcg@10"]
+        lines.append(
+            f"- **Dense + GNN (no reranker) vs TF-IDF / Best Text**: nDCG@10 "
+            f"{gnn_only_base:+.4f} ({gnn_only['total_uplift_pct']:+.1f}% vs TF-IDF), "
+            f"{gnn_only_delta:+.4f} vs best text-only; adding cross-encoder rerank on top of GNN "
+            f"changes nDCG@10 by {rerank_on_gnn:+.4f}."
+        )
+
+    gnn_base = gnn.get("delta_vs_tfidf_ndcg", gnn.get("delta_vs_bm25_ndcg", 0.0))
     gnn_delta = gnn["ndcg@10"] - best_text
     if gnn_delta > 0:
         gnn_line = (
-            f"- **GNN Fusion (full stack) vs BM25**: nDCG@10 {gnn['delta_vs_bm25_ndcg']:+.4f} "
+            f"- **GNN Fusion (full stack) vs TF-IDF**: nDCG@10 {gnn_base:+.4f} "
             f"({gnn['total_uplift_pct']:+.1f}%), and {gnn_delta:+.4f} vs the best text-only "
             "stage — the GraphSAGE collaborative signal is the dominant lift, surfacing "
             "complementary products that text similarity misses."
         )
     else:
         gnn_line = (
-            f"- **GNN Fusion (full stack) vs BM25**: nDCG@10 {gnn['delta_vs_bm25_ndcg']:+.4f} "
+            f"- **GNN Fusion (full stack) vs TF-IDF**: nDCG@10 {gnn_base:+.4f} "
             f"({gnn['total_uplift_pct']:+.1f}%), but {gnn_delta:+.4f} vs the best text-only "
             "stage — graph fusion does not beat text-only retrieval at this candidate depth."
         )
 
-    return [dense_line, rerank_line, gnn_line]
+    lines.append(gnn_line)
+    return lines
 
 
 def main() -> int:
@@ -428,55 +481,57 @@ def main() -> int:
     graph_embeddings, graph_missing = _load_embedding_matrix(GRAPH_PATH, all_asins)
     print(f"  loaded {tuple(graph_embeddings.shape)}; {graph_missing:,} ASINs missing -> zero vec")
 
-    print(f"Loading {RERANKER_NAME} cross-encoder...", flush=True)
-    tokenizer = AutoTokenizer.from_pretrained(RERANKER_NAME)
-    reranker_model = AutoModelForSequenceClassification.from_pretrained(RERANKER_NAME)
+    reranker_path = _resolve_reranker_path()
+    print(f"Loading {RERANKER_NAME} cross-encoder from {reranker_path}...", flush=True)
+    tokenizer = AutoTokenizer.from_pretrained(reranker_path)
+    reranker_model = AutoModelForSequenceClassification.from_pretrained(reranker_path)
     if DEVICE.type == "cuda":
         reranker_model = reranker_model.half()
     reranker_model = reranker_model.to(DEVICE).eval()
 
-    # Execute the 4 retrieval stages
-    run_bm25_dict = evaluate_bm25(sampled_queries, asin_to_title, all_asins, candidate_k)
+    # Execute the 5 retrieval stages
+    run_tfidf_dict = evaluate_tfidf(sampled_queries, asin_to_title, all_asins, candidate_k)
     run_dense_dict, top_candidates = evaluate_dense(
         sampled_queries, all_asins, text_embeddings, candidate_k
     )
-    print("\n[Stage 3/4] Running Dense + Cross-Encoder Reranking...")
+    print("\n[Stage 3/5] Running Dense + Cross-Encoder Reranking...")
     print("  (BGE-Reranker-v2-M3)", flush=True)
     t_rerank = time.time()
     run_rerank_dict = _rerank_top_candidates(
         sampled_queries, top_candidates, asin_to_title, tokenizer, reranker_model
     )
     print(f"Dense + Rerank complete in {time.time() - t_rerank:.1f}s")
-    run_gnn_rerank_dict = evaluate_dense_gnn_rerank(
-        sampled_queries,
-        all_asins,
-        text_embeddings,
-        graph_embeddings,
-        asin_to_title,
-        tokenizer,
-        reranker_model,
-        candidate_k,
+    run_gnn_dict, gnn_candidates = evaluate_dense_gnn(
+        sampled_queries, all_asins, text_embeddings, graph_embeddings, candidate_k
     )
+    print("\n[Stage 5/5] Running Dense + GNN + Cross-Encoder Reranking...")
+    t_gnn_rerank = time.time()
+    run_gnn_rerank_dict = _rerank_top_candidates(
+        sampled_queries, gnn_candidates, asin_to_title, tokenizer, reranker_model
+    )
+    print(f"Dense + GNN + Rerank complete in {time.time() - t_gnn_rerank:.1f}s")
 
     # Calculate metrics with ranx
     metrics = ["ndcg@10", "recall@10", "mrr@10"]
     print("\nComputing ranx metrics across all stages...", flush=True)
 
-    res_bm25 = evaluate(qrels, Run(run_bm25_dict), metrics)
+    res_tfidf = evaluate(qrels, Run(run_tfidf_dict), metrics)
     res_dense = evaluate(qrels, Run(run_dense_dict), metrics)
     res_rerank = evaluate(qrels, Run(run_rerank_dict), metrics)
+    res_gnn = evaluate(qrels, Run(run_gnn_dict), metrics)
     res_gnn_rerank = evaluate(qrels, Run(run_gnn_rerank_dict), metrics)
 
     stages_results = [
-        {"stage": "1. BM25 Baseline (Lexical TF-IDF)", **res_bm25},
+        {"stage": "1. Lexical TF-IDF Baseline", **res_tfidf},
         {"stage": "2. Dense (BGE-M3 1024-d)", **res_dense},
         {"stage": "3. Dense + Rerank (BGE-Reranker-v2-M3)", **res_rerank},
-        {"stage": "4. Dense + GNN + Rerank (GraphSAGE Fusion)", **res_gnn_rerank},
+        {"stage": "4. Dense + GNN (GraphSAGE Fusion)", **res_gnn},
+        {"stage": "5. Dense + GNN + Rerank (GraphSAGE Fusion)", **res_gnn_rerank},
     ]
 
     # Calculate uplifts
     uplift_table = []
-    base_ndcg = res_bm25["ndcg@10"]
+    base_ndcg = res_tfidf["ndcg@10"]
     for i, s in enumerate(stages_results):
         cur_ndcg = s["ndcg@10"]
         delta_base = cur_ndcg - base_ndcg
@@ -494,7 +549,7 @@ def main() -> int:
                 "mrr@10": round(s["mrr@10"], 4),
                 "delta_vs_prev_ndcg": round(delta_prev, 4),
                 "uplift_vs_prev_pct": round(pct_prev, 2),
-                "delta_vs_bm25_ndcg": round(delta_base, 4),
+                "delta_vs_tfidf_ndcg": round(delta_base, 4),
                 "total_uplift_pct": round(pct_base, 2),
             }
         )
@@ -515,7 +570,7 @@ def main() -> int:
         "",
         "## Retrieval Pipeline Performance Comparison",
         "",
-        "| Stage | nDCG@10 | Recall@10 | MRR@10 | Δ vs Prev | Uplift vs Prev | Total vs BM25 |",
+        "| Stage | nDCG@10 | Recall@10 | MRR@10 | Δ vs Prev | Uplift vs Prev | Total vs TF-IDF |",
         "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
     for row in uplift_table:

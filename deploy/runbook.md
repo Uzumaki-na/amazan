@@ -136,7 +136,7 @@ Configured as single-node dev instance.
 
 **Success signal:**
 ```powershell
-kubectl -n amazan-infra wait --for=condition=available deployment/qdrant --timeout=120s
+kubectl -n amazan-infra rollout status statefulset/qdrant --timeout=300s
 kubectl -n amazan-infra get pods
 # → qdrant-0    1/1     Running
 ```

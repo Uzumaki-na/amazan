@@ -2,7 +2,7 @@
 
 Promotes the manual sanity checks run on 2026-08-21 into a repeatable suite:
 the ranx metric harness is validated against synthetic cases with known
-answers, and the pure-logic helpers (BM25 indexing, top-K self-masking,
+answers, and the pure-logic helpers (TF-IDF indexing, top-K self-masking,
 ASIN-keyed embedding join, data-driven findings) get branch coverage.
 
 Run from the repo root with the ML venv (has ranx/torch/sklearn):
@@ -22,7 +22,7 @@ from offline.stages.evaluate import (
     _key_findings,
     _load_embedding_matrix,
     _topk_from_sims,
-    evaluate_bm25,
+    evaluate_tfidf,
 )
 
 METRICS = ["ndcg@10", "recall@10", "mrr@10"]
@@ -85,13 +85,13 @@ def test_topk_from_sims_maps_batch_via_start_offset() -> None:
     assert "B" not in dict(out["Q1"])  # query itself masked
 
 
-def test_bm25_excludes_self_and_prefers_lexical_match() -> None:
+def test_tfidf_excludes_self_and_prefers_lexical_match() -> None:
     titles = {
         "A": "red running shoes",
         "B": "red running shoes size 10",
         "C": "blue kitchen kettle",
     }
-    run = evaluate_bm25(["A"], titles, ["A", "B", "C"], candidate_k=2)
+    run = evaluate_tfidf(["A"], titles, ["A", "B", "C"], candidate_k=2)
     assert "A" not in run["A"]  # self-exclusion
     top = max(run["A"], key=run["A"].get)
     assert top == "B"  # lexical overlap wins over the unrelated doc
@@ -135,7 +135,7 @@ def _row(
         "ndcg@10": ndcg,
         "delta_vs_prev_ndcg": dprev,
         "uplift_vs_prev_pct": uprev,
-        "delta_vs_bm25_ndcg": dbase,
+        "delta_vs_tfidf_ndcg": dbase,
         "total_uplift_pct": tbase,
     }
 
@@ -143,7 +143,7 @@ def _row(
 def test_key_findings_match_actual_story_results() -> None:
     """Documents the real 2026-08-21 outcome: dense wins, rerank hurts, GNN lifts."""
     uplift = [
-        _row("1. BM25", 0.0174, 0.0, 0.0, 0.0, 0.0),
+        _row("1. Lexical TF-IDF Baseline", 0.0174, 0.0, 0.0, 0.0, 0.0),
         _row("2. Dense", 0.0211, 0.0037, 21.47, 0.0037, 21.47),
         _row("3. Dense + Rerank", 0.0163, -0.0049, -23.06, -0.0011, -6.54),
         _row("4. Dense + GNN + Rerank", 0.0265, 0.0102, 62.82, 0.0091, 52.17),
@@ -157,7 +157,7 @@ def test_key_findings_match_actual_story_results() -> None:
 def test_key_findings_flip_with_the_numbers() -> None:
     """Every branch is read off the data — flipped deltas must flip the wording."""
     uplift = [
-        _row("1. BM25", 0.0300, 0.0, 0.0, 0.0, 0.0),
+        _row("1. Lexical TF-IDF Baseline", 0.0300, 0.0, 0.0, 0.0, 0.0),
         _row("2. Dense", 0.0290, -0.0010, -3.33, -0.0010, -3.33),
         _row("3. Dense + Rerank", 0.0310, 0.0020, 6.90, 0.0010, 3.33),
         _row("4. Dense + GNN + Rerank", 0.0250, -0.0060, -19.35, -0.0050, -16.67),

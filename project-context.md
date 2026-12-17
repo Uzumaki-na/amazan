@@ -13,7 +13,7 @@ _Unobvious rules AI agents must follow when implementing code. NOT a general REA
 ## Technology Stack & Versions
 
 ### Backend (Python 3.12 ML / 3.14 light — TWO venvs, never mix)
-- **Light `.venv/`** (`uv run`): core (pydantic/pyyaml) + api (FastAPI/httpx) + offline control plane (polars) + ruff + dvc. Only `core/tests/test_registry.py` passes here.
+- **Light `.venv/`** (`uv run`): core (pydantic/pyyaml) + api (FastAPI/httpx) + offline control plane (polars) + pytest + ruff + dvc. Plain `uv run pytest` runs the light config and registry suite.
 - **ML `.venv-ml/`** (explicit `.venv-ml\Scripts\python.exe`, Python 3.12 + CUDA): torch, transformers, FlagEmbedding, open-clip, torch-geometric, onnxruntime-gpu, qdrant-client, ranx, mlflow. API server + all other tests + ML DVC stages run here.
 - **API**: FastAPI 0.140.13, uvicorn 0.51.0, httpx 0.28.1 — `api/main.py` (lifespan: ANN probe → warmup → VRAM gauge), `api/deps.py` (port DI), `api/schemas.py` (Search/Similar/Explain models), `api/metrics.py` (`amazan_vram_bytes`, `amazan_api_request_seconds`), `api/routers/{search,similar,explain}.py`
 - **Validation**: pydantic 2.13.4, pydantic-settings 2.14.2
@@ -66,7 +66,7 @@ _Unobvious rules AI agents must follow when implementing code. NOT a general REA
 ### Code conventions
 - **No pandas** — use polars (`import polars as pl`)
 - **Source tree**: `api/ offline/ core/ deploy/ web/ Data(amazan)/`
-- **Two venvs**: light `.venv` via `uv run` (lint, DVC control plane, registry tests, verify_env); ML `.venv-ml` via explicit path (API, ML stages, all other tests). `uv run pytest` on the whole repo fails by design (api skips on missing qdrant_client, offline eval needs numpy).
+- **Two venvs**: light `.venv` via `uv run` (lint, DVC control plane, registry tests, verify_env); ML `.venv-ml` via explicit path (API, ML stages, other tests). Stage model artifacts with `.venv-ml\Scripts\python.exe -m core.config.stage_models` before serving or running model-backed tests.
 - **No loose image files** — stream-decode at ingest, discard bytes, persist only embedding tensor + hot-linked imgUrl
 - **Type hints required** on all public functions. pydantic for config schemas.
 - **Stop using bare `python` on Windows** — use `uv run python` (light) or `.venv-ml\Scripts\python.exe` (ML)
@@ -89,7 +89,7 @@ _Unobvious rules AI agents must follow when implementing code. NOT a general REA
 ### Model / evaluation rules
 - Encoders stay HF safetensors; GNN = torch.save(state_dict) + PyG class
 - Eval via ranx KFP stage: nDCG@10, recall@10, MRR@10 over held-out bought-together slice (FR-P3)
-- Reported: BM25 baseline → dense (BGE-M3) → +rerank → +GNN. Each Δ small, honest. No SOTA claims.
+- Reported: Lexical TF-IDF baseline → dense (BGE-M3) → +rerank → Dense+GNN (no rerank) → +rerank. Each Δ small, honest. No SOTA claims.
 - Model registry: amazan/clip-vit-b16, amazan/bge-m3, amazan/bge-reranker-v2-m3, amazan/gnn-product-encoder (aliased "production")
 
 ### Do NOT (rejected/out-of-scope)

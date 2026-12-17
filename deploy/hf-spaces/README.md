@@ -55,6 +55,12 @@ Requires the DVC-pulled parquets from Stories 2.x:
 
 ## Step 2 — Verify locally (no Docker)
 
+Stage the model files once before booting:
+
+```bash
+.venv-ml/Scripts/python.exe -m core.config.stage_models
+```
+
 ```bash
 DEPLOYMENT_TIER=cpu \
 QDRANT_EMBEDDED_PATH=deploy/hf-spaces/embedded-index \
@@ -80,9 +86,10 @@ docker build -t <dockerhub-user>/amazan-hf:latest -f deploy/hf-spaces/Dockerfile
 docker push <dockerhub-user>/amazan-hf:latest
 ```
 
-The image contains: serving deps (trimmed to actual imports), `api/`, `core/`,
-and the index at `/app/embedded-index`. Model weights are NOT baked — they
-download from the public HF hub at first boot into `HF_HOME=/tmp/hf-home`.
+The image contains the serving dependencies, `api/`, `core/`, the embedded
+index at `/app/embedded-index`, and the pinned checkpoints at
+`/app/serving-models`. The build fetches the checkpoints so startup can load
+them from disk.
 
 ## Step 4 — Create the Space (DEFERRED — requires paid plan)
 
@@ -93,7 +100,6 @@ kept for when deployment resumes.
 2. Settings → Variables & secrets:
    - nothing required — `DEPLOYMENT_TIER` and `QDRANT_EMBEDDED_PATH` are set
      in the image itself
-   - optional secret if you later gate models: `HF_TOKEN`
 3. Settings → Container → Docker image: `<dockerhub-user>/amazan-hf:latest`
 4. Hardware: CPU basic (2 vCPU, 16GB RAM)
 
@@ -102,8 +108,7 @@ embedded engine can take its lock.
 
 ## Notes
 
-- Cold start ≈ model download + fp32 warm-load ≈ 5–8 min; subsequent restarts
-  re-download weights (ephemeral disk).
+- Cold starts load the fp32 models from the image.
 - Free tier sleeps after 48h inactivity; wake = fresh container.
 - Rebuilding the index after data changes: rerun Step 1, then Steps 3–4
   (re-push image).
