@@ -52,7 +52,7 @@ DATA = ROOT / "Data(amazan)"
 EDGES_PATH = DATA / "graph" / "bought-together-edges.parquet"
 ENRICHED_PATH = DATA / "features" / "enriched.parquet"
 TEXT_PATH = DATA / "embeddings" / "text.parquet"
-GRAPH_PATH = DATA / "embeddings" / "graph.parquet"
+GRAPH_PATH = DATA / "embeddings" / "graph_train_only.parquet"
 EVAL_DIR = DATA / "eval"
 SHARED_YAML = ROOT / "core" / "config" / "shared.yaml"
 

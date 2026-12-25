@@ -352,7 +352,7 @@ def train(cats: list[str] | None) -> int:
     return 0
 
 
-def embed(cats: list[str] | None) -> int:
+def embed(cats: list[str] | None, *, train_only: bool = False) -> int:
     from torch_geometric.data import Data
 
     products, edge_meta = load_partition()
@@ -361,19 +361,28 @@ def embed(cats: list[str] | None) -> int:
     cats = cats or all_cats
     checkpoint = torch.load(MODEL_PATH, map_location=DEVICE)
     cfg = checkpoint["config"]
+    out_path = DATA / "embeddings" / "graph_train_only.parquet" if train_only else GRAPH_OUT
+    mode = "train-only (eval, leak-free)" if train_only else "full-graph (serving)"
     print(
-        f"embedding {len(cats)}/{len(all_cats)} categories -> {GRAPH_OUT} on {DEVICE}", flush=True
+        f"embedding {len(cats)}/{len(all_cats)} categories [{mode}] -> {out_path} on {DEVICE}",
+        flush=True,
     )
 
     frames: list[pl.DataFrame] = []
     t0 = time.time()
     for cat in cats:
-        asins, x, _train, _test = build_graph(cat, products, edge_meta, text_df, DEVICE)
-        # full graph: train + test edges (no held-out set in production)
-        sub = edge_meta.filter(pl.col("category_id") == cat)
-        idx = {a: i for i, a in enumerate(asins)}
-        full = [idx[r] for r in sub["asin_a"].to_list()], [idx[r] for r in sub["asin_b"].to_list()]
-        edge_index = torch.tensor(full, dtype=torch.long, device=DEVICE)
+        asins, x, train_edges, _test = build_graph(cat, products, edge_meta, text_df, DEVICE)
+        if train_only:
+            edge_index = train_edges
+        else:
+            # full graph: train + test edges (no held-out set in production)
+            sub = edge_meta.filter(pl.col("category_id") == cat)
+            idx = {a: i for i, a in enumerate(asins)}
+            full = (
+                [idx[r] for r in sub["asin_a"].to_list()],
+                [idx[r] for r in sub["asin_b"].to_list()],
+            )
+            edge_index = torch.tensor(full, dtype=torch.long, device=DEVICE)
         data = Data(x=x.float(), edge_index=edge_index)
 
         model = GraphSAGE(cfg["input_dim"], cfg["hidden_dim"], cfg["out_dim"], cfg["n_layers"]).to(
@@ -388,30 +397,31 @@ def embed(cats: list[str] | None) -> int:
             pl.DataFrame({"asin": [r[0] for r in rows], "embedding": [r[1] for r in rows]})
         )
         print(f"  {cat:6s} {len(asins):>7,} nodes embedded ({time.time() - t0:.1f}s)", flush=True)
-        del model, data, x, _train, _test, emb
+        del model, data, x, train_edges, _test, emb
         torch.cuda.empty_cache()
 
     result = pl.concat(frames).sort("asin")
     (DATA / "embeddings").mkdir(exist_ok=True)
-    result.write_parquet(GRAPH_OUT)
-    GRAPH_SCHEMA.write_text(
-        json.dumps(
-            {
-                "file": "graph.parquet",
-                "model": "amazan/gnn-product-encoder",
-                "dims": OUT_DIM,
-                "dtype": "fp16",
-                "normalized": True,
-                "input": "text embedding (BGE-M3 1024-d) + co-purchase GraphSAGE",
-                "rows": result.height,
-                "categories": len(cats),
-            },
-            indent=2,
+    result.write_parquet(out_path)
+    if not train_only:
+        GRAPH_SCHEMA.write_text(
+            json.dumps(
+                {
+                    "file": "graph.parquet",
+                    "model": "amazan/gnn-product-encoder",
+                    "dims": OUT_DIM,
+                    "dtype": "fp16",
+                    "normalized": True,
+                    "input": "text embedding (BGE-M3 1024-d) + co-purchase GraphSAGE",
+                    "rows": result.height,
+                    "categories": len(cats),
+                },
+                indent=2,
+            )
         )
-    )
-    print(f"graph.parquet written: {GRAPH_OUT} ({result.height:,} rows x {OUT_DIM}-d fp16)")
+    print(f"{out_path.name} written: {out_path} ({result.height:,} rows x {OUT_DIM}-d fp16)")
     print(
-        f"SUMMARY: {result.height:,} products embedded,"
+        f"SUMMARY: {result.height:,} products embedded [{mode}],"
         f" graph {OUT_DIM}-d fp16, normalized, {time.time() - t0:.1f}s"
     )
     return 0
@@ -423,11 +433,18 @@ def main() -> int:
         "--embed", action="store_true", help="run full-corpus inference instead of training"
     )
     parser.add_argument(
+        "--embed-train-only",
+        action="store_true",
+        help="embed using train-split edges only -> graph_train_only.parquet (leak-free eval)",
+    )
+    parser.add_argument(
         "--cats", default=None, help="comma-separated category ids (default: all 19)"
     )
     args = parser.parse_args()
     cats = args.cats.split(",") if args.cats else None
 
+    if args.embed_train_only:
+        return embed(cats, train_only=True)
     if args.embed:
         return embed(cats)
     return train(cats)
