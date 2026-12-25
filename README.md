@@ -194,6 +194,7 @@ kubectl -n amazan-infra port-forward svc/minio 9000:9000
 kubectl -n amazan-infra port-forward svc/postgres-postgresql 5432:5432
 kubectl -n amazan-infra port-forward svc/mlflow 5000:5000
 kubectl -n amazan-infra port-forward svc/qdrant 6333:6333
+kubectl -n amazan-infra port-forward svc/qdrant 6334:6334
 kubectl -n amazan-infra port-forward svc/minio-console 9001:9001   # MinIO UI
 kubectl -n monitoring port-forward svc/prometheus-grafana 3000:80  # Grafana
 kubectl -n monitoring port-forward svc/prometheus-operated 9090:9090  # Prometheus
