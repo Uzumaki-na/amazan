@@ -6,6 +6,19 @@ Query by text or image, switch between similarity axes (Visual / Textual / Bough
 
 ---
 
+## Verified Benchmarks & Evaluation
+
+- **Index & Corpus (`amazan-products`):** `1,356,431` products across `19` categories (`1,356,431` text `1024-d` + `1,356,205` image `512-d` + `1,356,431` graph `64-d` = `4,069,067` indexed vectors in Qdrant, `~8.08 GB`).
+- **Retrieval Quality ([`Data(amazan)/eval/eval_report.md`](Data(amazan)/eval/eval_report.md), 500 held-out co-purchase queries, top-50 pool):**
+  - `1. Lexical TF-IDF Baseline`: `0.0178` nDCG@10 | `0.0178` Recall@10 | `0.0332` MRR@10
+  - `2. Dense (BGE-M3 1024-d)`: `0.0190` nDCG@10 (`+6.4%` vs TF-IDF) | `0.0189` Recall@10 | `0.0373` MRR@10
+  - `3. Dense + Rerank (BGE-Reranker-v2-M3)`: `0.0077` nDCG@10 (`-56.6%` vs TF-IDF) | `0.0082` Recall@10 | `0.0151` MRR@10
+  - `4. Dense + GNN (GraphSAGE Fusion, no reranker)`: **`0.0333` nDCG@10 (`+86.8%` vs TF-IDF, `+75.3%` vs Dense BGE-M3)** | **`0.0326` Recall@10** | **`0.0642` MRR@10**
+  - `5. Dense + GNN + Rerank`: `0.0139` nDCG@10 | `0.0146` Recall@10 | `0.0306` MRR@10 *(relevance cross-encoder demotes complementary co-purchase items, validating why `/api/v1/similar?axis=bought-together` skips reranking)*
+- **Serving Latency (`k3s-gpu`, RTX 4050 6 GB, N=100 warm sequential text searches):** `min 163.5 ms` | `p50 200.0 ms` | **`p95 251.0 ms`** (`≤ 300 ms` NFR-S1 PASS) | `p99 272.0 ms` | `max 281.8 ms` | `~2.45 GB` VRAM.
+
+---
+
 ## Prerequisites
 
 | Tool | Version | Check |
@@ -388,19 +401,6 @@ See [`_bmad-output/implementation-artifacts/sprint-status.yaml`](_bmad-output/im
 | 3 — Search & Explain API | ✅ done (`p95 251ms ≤ 300ms` NFR-S1 PASS, 92 tests green) | 3.1✅ 3.2✅ 3.3✅ 3.4✅ 3.5✅ 3.6✅ 3.7✅ 3.8✅ 3.9✅ 3.10✅ |
 | 4 — Search Web UI | 📋 backlog (only `web/prototypes/*.html` explorations) | 4.1-4.10 |
 | 5 — The Ride | 📋 backlog | 5.1-5.5 |
-
----
-
-## Verified Benchmarks & Evaluation
-
-- **Index & Corpus (`amazan-products`):** `1,356,431` products across `19` categories (`1,356,431` text `1024-d` + `1,356,205` image `512-d` + `1,356,431` graph `64-d` = `4,069,067` indexed vectors in Qdrant, `~8.08 GB`).
-- **Retrieval Quality ([`Data(amazan)/eval/eval_report.md`](Data(amazan)/eval/eval_report.md), 500 held-out co-purchase queries, top-50 pool):**
-  - `1. Lexical TF-IDF Baseline`: `0.0178` nDCG@10 | `0.0178` Recall@10 | `0.0332` MRR@10
-  - `2. Dense (BGE-M3 1024-d)`: `0.0190` nDCG@10 (`+6.4%` vs TF-IDF) | `0.0189` Recall@10 | `0.0373` MRR@10
-  - `3. Dense + Rerank (BGE-Reranker-v2-M3)`: `0.0077` nDCG@10 (`-56.6%` vs TF-IDF) | `0.0082` Recall@10 | `0.0151` MRR@10
-  - `4. Dense + GNN (GraphSAGE Fusion, no reranker)`: **`0.0333` nDCG@10 (`+86.8%` vs TF-IDF, `+75.3%` vs Dense BGE-M3)** | **`0.0326` Recall@10** | **`0.0642` MRR@10**
-  - `5. Dense + GNN + Rerank`: `0.0139` nDCG@10 | `0.0146` Recall@10 | `0.0306` MRR@10 *(relevance cross-encoder demotes complementary co-purchase items, validating why `/api/v1/similar?axis=bought-together` skips reranking)*
-- **Serving Latency (`k3s-gpu`, RTX 4050 6 GB, N=100 warm sequential text searches):** `min 163.5 ms` | `p50 200.0 ms` | **`p95 251.0 ms`** (`≤ 300 ms` NFR-S1 PASS) | `p99 272.0 ms` | `max 281.8 ms` | `~2.45 GB` VRAM.
 
 ---
 
