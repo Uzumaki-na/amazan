@@ -87,6 +87,7 @@ class SharedConfig(BaseSettings):
     default_axis: str = "textual"
     confidence_threshold: float = 0.65
     rerank_top_k: int = 50
+    rerank_top_k_cpu: int = 20
 
     @classmethod
     def create(cls) -> "SharedConfig":
@@ -123,6 +124,7 @@ class SharedConfig(BaseSettings):
             default_axis=s.get("default_axis", "textual"),
             confidence_threshold=s.get("confidence_threshold", 0.65),
             rerank_top_k=s.get("rerank_top_k", 50),
+            rerank_top_k_cpu=s.get("rerank_top_k_cpu", 20),
         )
 
     @model_validator(mode="after")
@@ -141,4 +143,4 @@ class SharedConfig(BaseSettings):
 
     @property
     def effective_rerank_k(self) -> int:
-        return self.rerank_top_k if self.is_k3s_gpu else 20
+        return self.rerank_top_k if self.is_k3s_gpu else self.rerank_top_k_cpu

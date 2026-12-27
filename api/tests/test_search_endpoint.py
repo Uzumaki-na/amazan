@@ -98,3 +98,27 @@ def test_metrics_exposed_after_api_traffic(api) -> None:
         "amazan_api_request_seconds_count", {"route": "/api/v1/search"}
     )
     assert count is not None and count >= 1.0
+
+    # Path-parameterized routes must use the route template, not raw ASINs
+    api.get("/api/v1/similar/P1?axis=textual")
+    api.get("/api/v1/similar/P2?axis=textual")
+    sim_count = REGISTRY.get_sample_value(
+        "amazan_api_request_seconds_count", {"route": "/api/v1/similar/{asin}"}
+    )
+    assert sim_count is not None and sim_count >= 2.0
+    assert (
+        REGISTRY.get_sample_value(
+            "amazan_api_request_seconds_count", {"route": "/api/v1/similar/P1"}
+        )
+        is None
+    )
+
+
+def test_sort_preserves_found_as_highest_relevance(api) -> None:
+    base = api.post("/api/v1/search", json={"query": "warm winter work gloves"}).json()
+    sorted_asc = api.post(
+        "/api/v1/search", json={"query": "warm winter work gloves", "sort": "price_asc"}
+    ).json()
+    assert sorted_asc["found"]["asin"] == base["found"]["asin"]
+    prices = [p["price"] for p in sorted_asc["similar"]]
+    assert prices == sorted(prices)

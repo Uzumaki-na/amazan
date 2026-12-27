@@ -19,21 +19,21 @@ _Unobvious rules AI agents must follow when implementing code. NOT a general REA
 - **Validation**: pydantic 2.13.4, pydantic-settings 2.14.2
 - **Data**: polars 1.43.1 (NO pandas — import polars as pl, never pd)
 - **Observability**: prometheus-fastapi-instrumentator 8.1.0
-- **Testing**: pytest 9.1.1, ruff 0.16.0 — `uv run pytest core/tests/test_registry.py`; `.venv-ml\Scripts\python.exe -m pytest core/tests api/tests -q` (api/tests skip without ML env by design)
+- **Testing**: pytest 9.1.1, ruff 0.16.0 — `uv run pytest -q` (light suite: 8 tests); `.venv-ml\Scripts\python.exe -m pytest core/tests api/tests offline/tests -q` (full ML suite: 102 tests)
 
 ### ML / Encoders / Eval
 - torch 2.13.0, transformers 5.14.1
 - open-clip-torch 3.3.0 (ViT-B/16)
 - FlagEmbedding 1.4.0 (BGE-M3, BGE-Reranker-v2-M3)
 - torch-geometric 2.8.0.post1 (GNN)
-- onnxruntime-gpu 1.28.0 / onnxruntime (CPU)
+- onnxruntime 1.28.0 (CPU; `SERVING_BACKEND=onnx` is CPU-tier only)
 - faiss-cpu 1.14.3 (alt ANN)
-- qdrant-client 1.19.0 (server + embedded modes; embedded index must be built and served by the SAME minor version)
+- qdrant-client 1.19.0 (server + embedded modes; embedded index must be built and served by the SAME minor version; Qdrant server pod is v1.20.3)
 - ranx 0.3.21 (eval), pytrec-eval 0.5 (alt)
 - safetensors 0.8.0
 
 ### MLOps / Data / Infra
-- mlflow 3.14.0 (tracking + registry + artifacts), dvc 3.67.1 — **9 DVC stages** in `dvc.yaml`: category_labels → normalize_features → embed_text / embed_images → bought_together_edges → train_gnn → embed_graph (`train_gnn.py --embed`) → build_index → evaluate. One-shots (not in repro): `acquire_reviews.py`, 72GB meta download, `register_gnn.py`, `export_onnx.py`.
+- mlflow 3.15.0 (tracking + registry + artifacts; server uses `sqlalchemy==2.0.51` + `psycopg2-binary==2.9.10`), dvc 3.67.1 — **10 DVC stages** in `dvc.yaml`: category_labels → normalize_features → embed_text / embed_images → bought_together_edges → train_gnn → embed_graph (`train_gnn.py --embed`) → embed_graph_train_only (`train_gnn.py --embed-train-only`) → build_index → evaluate. One-shots (not in repro): `acquire_reviews.py`, 72GB meta download, `register_gnn.py`, `export_onnx.py`.
 - s3fs, minio client 7.2.20, boto3 1.43.58
 - psycopg 3.3.4, sqlalchemy 2.0.51
 - kfp 2.17.0, kubeflow-katib 0.19.0, kserve 0.19.0 — **deferred (Epic 1.6 in-progress)**; DAG runs on DVC today
@@ -55,13 +55,13 @@ _Unobvious rules AI agents must follow when implementing code. NOT a general REA
 - **AD-2 — Offline owns all artifacts, online reads only**: Index mutated only offline. No upsert/create collection reachable from hot path.
 - **AD-3 — Three named ports, config-switched adapters**: ANNPort / EncoderPort / RerankerPort in `core/`. Adding an adapter = new adapter in `core/`, never an `api/` change.
 - **AD-4 — Shared config + secrets**: `core/config/shared.yaml` (dims, HNSW params, deployment.tier, Qdrant field schema). Secrets in gitignored `.env` via pydantic-settings. NEVER in YAML.
-- **AD-5 — Two deployment tiers**: Tier 0 = local k3s GPU fp16; Tier 1 = CPU (`tier: cpu`, Qdrant EMBEDDED read-only, CPU adapters; cloud host TBD — HF Spaces deferred 2026-08, Azure declined for now). Same codebase, adapter-switched.
-- **AD-10 — Qdrant two-tier**: One collection, ASIN string IDs, 3 vectors: text_dense 1024-d fp16 (BGE-M3), image 512-d fp16 (ViT-B/16), graph 64-d fp16 (GNN). Sparse vectors in Qdrant sparse index.
+- **AD-5 — Two deployment tiers**: Tier 0 = local Minikube/k3s GPU fp16 (`k3s-gpu` legacy label); Tier 1 = CPU (`tier: cpu`, Qdrant EMBEDDED read-only, CPU adapters; cloud host TBD — HF Spaces deferred 2026-08, Azure declined for now). Same codebase, adapter-switched.
+- **AD-10 — Qdrant two-tier**: One collection, UUIDv5(ASIN) point IDs (`asin` stored in payload), 3 dense `float16` vectors: `text_dense` 1024-d (BGE-M3), `image` 512-d (ViT-B/16), `graph` 64-d (GNN). No sparse vectors in Qdrant (lexical TF-IDF is offline-eval baseline only).
 
 ### Hardware binding constraint
 - **RTX 4050 6GB VRAM** — ALL inference must fit this. Larger models CUT.
 - **24GB system RAM** — Qdrant + HNSW index ~4.5GB in system RAM.
-- NFR: p95 search ≤ 300ms (embed → ANN → rerank top-50). ANN recall@10 ≥ 0.95 vs brute-force.
+- NFR: p95 search ≤ 300ms (verified warm `157.53 ms`, cold `287.46 ms`). ANN recall@10 ≥ 0.95 vs brute-force (verified `0.9920`).
 
 ### Code conventions
 - **No pandas** — use polars (`import polars as pl`)
@@ -88,15 +88,15 @@ _Unobvious rules AI agents must follow when implementing code. NOT a general REA
 
 ### Model / evaluation rules
 - Encoders stay HF safetensors; GNN = torch.save(state_dict) + PyG class
-- Eval via ranx KFP stage: nDCG@10, recall@10, MRR@10 over held-out bought-together slice (FR-P3)
-- Reported: Lexical TF-IDF baseline → dense (BGE-M3) → +rerank → Dense+GNN (no rerank) → +rerank. Each Δ small, honest. No SOTA claims.
-- Model registry: amazan/clip-vit-b16, amazan/bge-m3, amazan/bge-reranker-v2-m3, amazan/gnn-product-encoder (aliased "production")
+- Eval via ranx: nDCG@10, recall@10, MRR@10 over user-held-out bought-together split (2,000 queries; train-only GNN embeddings).
+- Reported: Lexical TF-IDF baseline → dense (BGE-M3) → +rerank → Dense+GNN (cold-start guarded, no rerank) → +rerank, plus Common Neighbors & Adamic-Adar 2-hop baselines. Each Δ honest, with bootstrap 95% CIs. No SOTA claims.
+- Model registry: `amazan-clip-vit-b16`, `amazan-bge-m3`, `amazan-bge-reranker-v2-m3`, `amazan-gnn-product-encoder` (aliased `"production"`).
 
 ### Do NOT (rejected/out-of-scope)
 - No BEIR-leaderboard parity claims
 - No SOTA-grade retrieval claims
 - No ColBERT multi-vec (deferred)
-- No docker-compose (k3s only)
+- No docker-compose (Minikube/Helm only)
 - No pandas
 - No secrets in YAML
 - No live graph traversal on hot path

@@ -43,7 +43,7 @@ qdrant:
     memmap_threshold: 10000
     indexing_threshold: 0       # during upload (append-only)
     final_indexing_threshold: 10000  # post-upload (triggers HNSW build)
-    max_optimization_threads: 2
+    max_optimization_threads: 12
   payload_fields:
     - category_id
     - category_name
@@ -57,6 +57,7 @@ models:
   text_encoder: BAAI/bge-m3
   image_encoder: ViT-B-16          # open_clip architecture
   image_pretrained: dfn2b          # open_clip checkpoint (QuickGELU variant)
+  reranker: BAAI/bge-reranker-v2-m3
 
 serving:
   # Query-side model runtime: "torch" (eager PyTorch, default) or CPU-tier "onnx"

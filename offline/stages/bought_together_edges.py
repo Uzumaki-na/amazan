@@ -19,8 +19,12 @@ Reality (2026-08-02):
   self-join on user -> C(n,2) pairs, canonicalize asin_a < asin_b, dedup.
   Home_and_Kitchen worst case: 1.5M self-join rows -> 468k edges. Vectorized,
   no Python pair loops.
-- Split: per-category seeded 80/20 (train/test) -> deterministic across runs,
-  so `dvc repro` is reproducible. Stratified per category by construction.
+- Split: USER-HELD-OUT per-category seeded 80/20 (train_users / test_users).
+  Review parquets contain no timestamps, so holding out users eliminates
+  per-user C(n,2) complete-clique leakage where random edge splits leave
+  common neighbors from the same user's basket in the train graph. Any test
+  edge that also appears in train (co-purchased by another user) is removed
+  via anti-join so train and test edge sets remain strictly disjoint.
 
 Output: Data(amazan)/graph/bought-together-edges.parquet
   columns: asin_a, asin_b, category_id (top-level id, string), split
@@ -92,6 +96,26 @@ def _topo_id_for_file(stem: str) -> str:
     raise KeyError(f"no depth-1 taxonomy match for review file {stem}")
 
 
+def _edges_from_pairs(pairs: pl.DataFrame, cat_id: str) -> pl.DataFrame:
+    """(user_id, parent_asin) for multi-item users -> canonical deduped edges."""
+    if pairs.height == 0:
+        return pl.DataFrame(
+            schema={"asin_a": pl.String, "asin_b": pl.String, "category_id": pl.String}
+        )
+    p = pairs.rename({"parent_asin": "a"})
+    joined = p.join(p, on="user_id", how="inner", suffix="_b")
+    # C(n,2): keep a < a_b -> canonical undirected edge; self rows excluded.
+    return (
+        joined.filter(pl.col("a") < pl.col("a_b"))
+        .select(
+            pl.col("a").alias("asin_a"),
+            pl.col("a_b").alias("asin_b"),
+            pl.lit(cat_id).alias("category_id"),
+        )
+        .unique()
+    )
+
+
 def edges_for_file(path: Path) -> pl.DataFrame | None:
     """(user, product) rows -> (asin_a, asin_b) co-purchase pairs, deduped."""
     stem = path.stem
@@ -100,54 +124,86 @@ def edges_for_file(path: Path) -> pl.DataFrame | None:
     multi = counts.filter(pl.col("n") >= 2)
     if multi.height == 0:
         return None
-    multi_users = multi["user_id"]
-    pairs = df.filter(pl.col("user_id").is_in(multi_users)).rename({"parent_asin": "a"})
-    joined = pairs.join(pairs, on="user_id", how="inner", suffix="_b")
-    # C(n,2): keep a < a_b -> canonical undirected edge; self rows excluded.
-    edges = (
-        joined.filter(pl.col("a") < pl.col("a_b"))
-        .select(
-            pl.col("a").alias("asin_a"),
-            pl.col("a_b").alias("asin_b"),
-            pl.lit(_topo_id_for_file(stem)).alias("category_id"),
-        )
-        .unique()
+    pairs = df.filter(pl.col("user_id").is_in(multi["user_id"]))
+    edges = _edges_from_pairs(pairs, _topo_id_for_file(stem))
+    return edges if edges.height > 0 else None
+
+
+def edges_split_for_file(
+    path: Path, *, train_frac: float = TRAIN_FRAC, seed: int = SPLIT_SEED
+) -> tuple[pl.DataFrame | None, dict[str, int]]:
+    """Build strictly disjoint train/test edges using a user-held-out 80/20 split."""
+    stem = path.stem
+    cat_id = _topo_id_for_file(stem)
+    df = pl.read_parquet(path, columns=["user_id", "parent_asin"]).unique()
+    counts = df.group_by("user_id").agg(pl.col("parent_asin").count().alias("n"))
+    multi_users = counts.filter(pl.col("n") >= 2).sort("user_id")
+    n_users = multi_users.height
+    if n_users == 0:
+        return None, {"train_users": 0, "test_users": 0, "test_overlap_dropped": 0}
+
+    shuffled = multi_users.select("user_id").sample(fraction=1.0, shuffle=True, seed=seed)
+    n_train = max(1, int(round(n_users * train_frac)))
+    if n_users >= 2 and n_train >= n_users:
+        n_train = n_users - 1
+    train_users = shuffled.head(n_train)["user_id"]
+    test_users = shuffled.tail(n_users - n_train)["user_id"]
+
+    train_pairs = df.filter(pl.col("user_id").is_in(train_users))
+    test_pairs = df.filter(pl.col("user_id").is_in(test_users))
+
+    train_edges = _edges_from_pairs(train_pairs, cat_id)
+    raw_test_edges = _edges_from_pairs(test_pairs, cat_id)
+    # Remove any test edge that also occurred in a training user's basket
+    test_edges = (
+        raw_test_edges.join(train_edges, on=["asin_a", "asin_b", "category_id"], how="anti")
+        if raw_test_edges.height > 0 and train_edges.height > 0
+        else raw_test_edges
     )
-    return edges
+    dropped = raw_test_edges.height - test_edges.height
+
+    combined = train_edges.with_columns(pl.lit("train").alias("split")).vstack(
+        test_edges.with_columns(pl.lit("test").alias("split"))
+    )
+    stats = {
+        "train_users": int(n_train),
+        "test_users": int(n_users - n_train),
+        "test_overlap_dropped": int(dropped),
+    }
+    return combined if combined.height > 0 else None, stats
 
 
 def main() -> int:
     files = sorted(REVIEWS_DIR.glob("*.parquet"))
-    print(f"  {len(files)} review files -> co-purchase edges", flush=True)
+    print(f"  {len(files)} review files -> co-purchase edges (user-held-out 80/20)", flush=True)
     per_cat: dict[str, int] = {}
+    total_train_users = 0
+    total_test_users = 0
+    total_overlap_dropped = 0
     frames = []
     for path in files:
         t0 = time.time()
-        edges = edges_for_file(path)
-        if edges is None or edges.height == 0:
+        split_df, ustats = edges_split_for_file(path)
+        if split_df is None or split_df.height == 0:
             print(f"  {path.stem:28s} 0 edges", flush=True)
             continue
-        n = edges.height
+        n = split_df.height
+        n_tr = split_df.filter(pl.col("split") == "train").height
+        n_te = n - n_tr
         per_cat[path.stem] = n
-        frames.append(edges)
-        print(f"  {path.stem:28s} {n:>10,} edges  ({time.time() - t0:.1f}s)", flush=True)
+        total_train_users += ustats["train_users"]
+        total_test_users += ustats["test_users"]
+        total_overlap_dropped += ustats["test_overlap_dropped"]
+        frames.append(split_df)
+        print(
+            f"  {path.stem:28s} {n:>10,} edges "
+            f"(tr={n_tr:,} te={n_te:,} overlap_drop={ustats['test_overlap_dropped']:,}) "
+            f"({time.time() - t0:.1f}s)",
+            flush=True,
+        )
     if not frames:
         raise RuntimeError("no edges produced from any review file")
-    all_edges = pl.concat(frames)
-
-    # Per-category seeded 80/20 split (deterministic for DVC reproducibility).
-    split_frames = []
-    for stem in sorted(per_cat):
-        cat = _topo_id_for_file(stem)
-        sub = all_edges.filter(pl.col("category_id") == cat)
-        train = sub.sample(fraction=TRAIN_FRAC, shuffle=True, seed=SPLIT_SEED)
-        test = sub.join(train, on=["asin_a", "asin_b", "category_id"], how="anti")
-        split_frames.append(
-            train.with_columns(pl.lit("train").alias("split")).vstack(
-                test.with_columns(pl.lit("test").alias("split"))
-            )
-        )
-    result = pl.concat(split_frames).sort(["category_id", "asin_a", "asin_b"])
+    result = pl.concat(frames).sort(["category_id", "asin_a", "asin_b"])
     result = result.select(["asin_a", "asin_b", "category_id", "split"])
 
     OUT_DIR.mkdir(exist_ok=True)
@@ -165,7 +221,14 @@ def main() -> int:
         },
         "train_rows": int(result.filter(pl.col("split") == "train").height),
         "test_rows": int(result.filter(pl.col("split") == "test").height),
-        "split": {"seed": SPLIT_SEED, "train_frac": TRAIN_FRAC},
+        "split": {
+            "method": "user_held_out",
+            "seed": SPLIT_SEED,
+            "train_frac": TRAIN_FRAC,
+            "train_users": total_train_users,
+            "test_users": total_test_users,
+            "test_overlap_dropped": total_overlap_dropped,
+        },
     }
     SCHEMA_PATH.write_text(json.dumps(schema, indent=2))
 

@@ -36,7 +36,11 @@ def record_vram(reserved_bytes: float) -> None:
 
 
 class RouteTimingMiddleware:
-    """ASGI middleware: records amazan_api_request_seconds for /api/v1 routes."""
+    """ASGI middleware: records amazan_api_request_seconds for /api/v1 routes.
+
+    Uses the matched route template (e.g. /api/v1/similar/{asin}) instead of
+    the raw request path to prevent unbounded Prometheus label cardinality.
+    """
 
     def __init__(self, app):
         self.app = app
@@ -45,9 +49,10 @@ class RouteTimingMiddleware:
         if scope.get("type") != "http" or not scope.get("path", "").startswith("/api/v1"):
             await self.app(scope, receive, send)
             return
-        route = scope["path"]
         start = time.perf_counter()
         try:
             await self.app(scope, receive, send)
         finally:
+            matched = scope.get("route")
+            route = getattr(matched, "path", None) or "unmatched"
             API_LATENCY.labels(route=route).observe(time.perf_counter() - start)

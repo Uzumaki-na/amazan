@@ -25,7 +25,7 @@ def test_explain_same_category_pair(api) -> None:
     assert s["price_range"] == {"anchor": 25.0, "candidate": 90.0}
     assert s["budget_fit"]["percent_under"] == -260  # candidate is pricier
     assert s["visual_similarity"] == pytest.approx(0.9, abs=0.01)  # blend vector
-    assert s["bought_together_frequency"] == 0.0  # different graph axes
+    assert s["graph_similarity"] == 0.0  # different graph axes
     assert s["rerank_score"] is not None  # titles present -> scored
     assert body["summary"].startswith("Textually similar")
 
@@ -36,22 +36,24 @@ def test_explain_collaborative_pair(api) -> None:
     assert body["axis"] == "bought-together"
     assert body["category_match"] == {"name": "Kitchen", "score": 0.0}
     assert body["signals"]["same_category"] is False
-    assert body["signals"]["bought_together_frequency"] == pytest.approx(1.0)
-    assert body["summary"].startswith("Frequently bought together (100%)")
+    assert body["signals"]["graph_similarity"] == pytest.approx(1.0)
+    assert body["signals"]["rerank_score"] is None  # cross-encoder skipped off textual axis
+    assert body["summary"].startswith("Graph co-purchase similarity (100%)")
     assert "same category" not in body["summary"]
 
 
 def test_explain_visual_axis_leads(api) -> None:
     body = api.get("/api/v1/explain/P2?anchor_asin=P1&axis=visual").json()
+    assert body["signals"]["rerank_score"] is None
     assert body["summary"].startswith("Visually similar (90%)")
 
 
 def test_missing_graph_vector_nulls_signal(api) -> None:
     # P4 is a partial point: no graph vector -> null, never an error (AC)
     body = api.get("/api/v1/explain/P4?anchor_asin=P1&axis=textual").json()
-    assert body["signals"]["bought_together_frequency"] is None
+    assert body["signals"]["graph_similarity"] is None
     body = api.get("/api/v1/explain/P1?anchor_asin=P4&axis=bought-together").json()
-    assert body["signals"]["bought_together_frequency"] is None
+    assert body["signals"]["graph_similarity"] is None
     assert body["summary"].startswith("No co-purchase signal")
 
 

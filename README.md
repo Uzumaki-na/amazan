@@ -8,14 +8,18 @@ Query by text or image, switch between similarity axes (Visual / Textual / Bough
 
 ## Verified Benchmarks & Evaluation
 
-- **Index & Corpus (`amazan-products`):** `1,356,431` products across `19` categories (`1,356,431` text `1024-d` + `1,356,205` image `512-d` + `1,356,431` graph `64-d` = `4,069,067` indexed vectors in Qdrant, `~8.08 GB`).
-- **Retrieval Quality — Leak-Free Held-Out ([`Data(amazan)/eval/eval_report.md`](Data(amazan)/eval/eval_report.md), 500 held-out co-purchase queries, `train`-only GNN message passing, top-50 pool):**
-  - `1. Lexical TF-IDF Baseline`: `0.0178` nDCG@10 | `0.0178` Recall@10 | `0.0332` MRR@10
-  - `2. Dense (BGE-M3 1024-d)`: `0.0190` nDCG@10 (`+6.4%` vs TF-IDF) | `0.0189` Recall@10 | `0.0373` MRR@10
-  - `3. Dense + Rerank (BGE-Reranker-v2-M3)`: `0.0077` nDCG@10 (`-56.6%` vs TF-IDF) | `0.0082` Recall@10 | `0.0151` MRR@10
-  - `4. Dense + GNN (GraphSAGE Fusion, no reranker)`: **`0.0288` nDCG@10 (`+61.6%` vs TF-IDF, `+51.6%` vs Dense BGE-M3)** | **`0.0283` Recall@10** | **`0.0583` MRR@10**
-  - `5. Dense + GNN + Rerank`: `0.0132` nDCG@10 (`-54.1%` vs Stage 4) | `0.0144` Recall@10 | `0.0279` MRR@10 *(relevance cross-encoder demotes complementary co-purchase items, validating why `/api/v1/similar?axis=bought-together` skips reranking)*
-- **Serving Latency (`k3s-gpu`, RTX 4050 6 GB, N=100 warm sequential text searches):** `min 163.5 ms` | `p50 200.0 ms` | **`p95 251.0 ms`** (`≤ 300 ms` NFR-S1 PASS) | `p99 272.0 ms` | `max 281.8 ms` | `~2.45 GB` VRAM.
+- **Index & Corpus (`amazan-products`):** `1,356,431` products across `19` categories (`1,356,431` text `1024-d` + `1,356,205` image `512-d` + `1,356,431` graph `64-d` = `4,069,067` HNSW-indexed `float16` vectors in Qdrant, `status=green`, `7` segments, `4.04 GB` raw vectors / `5.7 GB` on-disk).
+- **HNSW Quality & Filter Speed ([`Data(amazan)/eval/hnsw_recall_bench.json`](Data(amazan)/eval/hnsw_recall_bench.json), 50 queries, `ef_search=256` vs exact brute-force):** mean **`recall@10 = 0.9920`** (`p10 1.00`, `min 0.90`, NFR `≥ 0.95` PASS); Qdrant warm `p50 10.69 ms` / `p95 64.95 ms`; cold `p50 98.60 ms` / `p95 442.78 ms`; `isBestSeller=true` exact count (`7,712`) **`99.43 ms`**.
+- **Retrieval Quality — User-Held-Out Leak-Free Split ([`Data(amazan)/eval/eval_report.md`](Data(amazan)/eval/eval_report.md), `2,000` sampled queries: `1,861` in-train, `139` cold-start; `train`-only GNN message passing, top-50 pool):**
+  - `1. Lexical TF-IDF Baseline`: `0.0128` nDCG@10 | `0.0148` Recall@10 | `0.0245` MRR@10
+  - `2. Dense (BGE-M3 1024-d)`: `0.0152` nDCG@10 (`+18.9%` vs TF-IDF, 95% CI `[+0.0005, +0.0044]`, `p=0.0180`) | `0.0178` Recall@10 | `0.0282` MRR@10
+  - `3. Dense + Rerank (BGE-Reranker-v2-M3)`: `0.0058` nDCG@10 (`-62.1%` vs Dense) | `0.0069` Recall@10 | `0.0116` MRR@10
+  - `4. Dense + GNN (GraphSAGE Fusion, cold-start guarded)`: **`0.0215` nDCG@10 (`+68.5%` vs TF-IDF, `p=0.0000` vs Dense & TF-IDF)** | **`0.0221` Recall@10** | **`0.0424` MRR@10** *(cold-start slice preserved at `0.0324`, 0% regression)*
+  - `5. Dense + GNN + Rerank`: `0.0074` nDCG@10 (`-65.4%` vs Stage 4) | `0.0091` Recall@10 | `0.0147` MRR@10 *(relevance cross-encoder demotes complementary co-purchase items, validating why `/api/v1/similar?axis=bought-together` skips reranking)*
+  - *Non-neural 2-hop graph baselines (undirected train graph):* Common Neighbors `0.0366` nDCG@10 (`0.0242` Recall@10, `0.0822` MRR@10) | Adamic-Adar `0.0377` nDCG@10 (`0.0259` Recall@10, `0.0837` MRR@10)
+- **Serving Latency ([`Data(amazan)/eval/latency_bench.json`](Data(amazan)/eval/latency_bench.json), `k3s-gpu`, RTX 4050 6 GB, 20 unique queries):**
+  - Warm (`N=100`): `min 90.48 ms` | `p50 141.67 ms` | **`p95 157.53 ms`** (`≤ 300 ms` NFR-S1 PASS) | `p99 165.83 ms` | `max 170.28 ms` | `2,504.0 MiB` VRAM reserved.
+  - Cold (`N=20` unseen): `min 195.62 ms` | `p50 244.30 ms` | **`p95 287.46 ms`** | `max 398.17 ms`.
 
 ---
 
@@ -90,7 +94,7 @@ kubectl -n amazan-infra port-forward svc/minio-console 9001:9001
 ┌──────────┐     ┌──────────┐     ┌──────────┐
 │  api/    │     │ offline/ │     │  web/    │
 │ FastAPI  │     │ KFP+DVC  │     │ React    │
-│ 6 ports  │     │ 9 stages │     │ SPA      │
+│ 6 ports  │     │ 10 stages│     │ SPA      │
 └────┬─────┘     └────┬─────┘     └────┬─────┘
      │                │                │
      └──────┬─────────┴──────┬─────────┘
@@ -225,7 +229,7 @@ curl -s "http://localhost:5000/api/2.0/mlflow/experiments/get?experiment_id=0"
 ### Quick verification script
 
 ```powershell
-uv run python core/config/verify_env.py
+uv run python -m core.config.verify_env
 # → Pings MinIO, Qdrant, MLflow; reports OK/FAIL per service
 ```
 ```
@@ -260,7 +264,7 @@ Credentials come from `.env` (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`). Por
 uv sync
 uv run ruff check .
 uv run pytest                                  # light config and registry tests
-uv run python core/config/verify_env.py
+uv run python -m core.config.verify_env
 
 # ML env — always via explicit path, never `uv run`
 .venv-ml\Scripts\python.exe -m core.config.stage_models
@@ -274,7 +278,7 @@ explicitly with `.venv-ml` to run the API, encoder, reranker, and evaluation tes
 
 ---
 
-## Offline Pipeline (DVC — 9 stages)
+## Offline Pipeline (DVC — 10 stages)
 
 `dvc.yaml` is the contract. Light stages run with `uv run`, ML stages with `.venv-ml`:
 
@@ -287,6 +291,7 @@ explicitly with `.venv-ml` to run the API, encoder, reranker, and evaluation tes
 | 2.3 | `bought_together_edges` | light | `uv run python -u offline/stages/bought_together_edges.py` | `Data(amazan)/graph/bought-together-edges.parquet` + `.schema.json` |
 | 2.5a | `train_gnn` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/train_gnn.py` | `Data(amazan)/models/gnn-product-encoder/{model.pt,metrics.json}` |
 | 2.5b | `embed_graph` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/train_gnn.py --embed` | `Data(amazan)/embeddings/graph.parquet` (64-d) |
+| 2.5c | `embed_graph_train_only` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/train_gnn.py --embed-train-only` | `Data(amazan)/embeddings/graph_train_only.parquet` (leak-free eval) |
 | 2.6 | `build_index` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/build_index.py` | Qdrant `amazan-products` + `Data(amazan)/embeddings/index-build.stats.json` |
 | 2.7 | `evaluate` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/evaluate.py` | `Data(amazan)/eval/{uplift_table.parquet,uplift_table.json,eval_report.md}` |
 
@@ -381,7 +386,7 @@ amazan/
 ├── Data(amazan)/       # DVC-tracked corpus (metadata.parquet + mcauley/ + taxonomy/ + features/ + embeddings/ + graph/ + models/ + eval/)
 ├── web/                # Frontend — Epic 4/5 backlog; only static HTML prototypes in web/prototypes/ today
 ├── deploy/             # k8s manifests (mlflow, minio-buckets) + runbook.md (Epics 1 master runbook, steps 1-10)
-├── dvc.yaml / dvc.lock # 9-stage offline DAG (see "Offline Pipeline" above)
+├── dvc.yaml / dvc.lock # 10-stage offline DAG (see "Offline Pipeline" above)
 ├── _bmad-output/       # Planning artifacts (epics, specs, PRDs)
 │   ├── planning-artifacts/
 │   └── implementation-artifacts/
@@ -399,7 +404,7 @@ See [`_bmad-output/implementation-artifacts/sprint-status.yaml`](_bmad-output/im
 |------|--------|---------|
 | 1 — Infra Foundation | 🔄 in-progress (KFP/KServe 1.6 deferred) | 1.1✅ 1.2✅ 1.3✅ 1.4✅ 1.5✅ 1.6🔄 1.7✅ |
 | 2 — Offline Pipeline | ✅ done | 2.1✅ 2.2✅ 2.3✅ 2.4✅ 2.5✅ 2.6✅ 2.7✅ |
-| 3 — Search & Explain API | ✅ done (`p95 251ms ≤ 300ms` NFR-S1 PASS, 92 tests green) | 3.1✅ 3.2✅ 3.3✅ 3.4✅ 3.5✅ 3.6✅ 3.7✅ 3.8✅ 3.9✅ 3.10✅ |
+| 3 — Search & Explain API | ✅ done (`p95 157.53ms ≤ 300ms` NFR-S1 PASS, `recall@10 0.9920`, 102 tests green) | 3.1✅ 3.2✅ 3.3✅ 3.4✅ 3.5✅ 3.6✅ 3.7✅ 3.8✅ 3.9✅ 3.10✅ |
 | 4 — Search Web UI | 📋 backlog (only `web/prototypes/*.html` explorations) | 4.1-4.10 |
 | 5 — The Ride | 📋 backlog | 5.1-5.5 |
 

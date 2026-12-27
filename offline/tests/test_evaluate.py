@@ -140,18 +140,20 @@ def _row(
     }
 
 
-def test_key_findings_match_actual_story_results() -> None:
-    """Documents the real 2026-08-21 outcome: dense wins, rerank hurts, GNN lifts."""
+def test_key_findings_match_five_stage_results() -> None:
+    """5-stage report must compare Stage 4 (no rerank) vs best text-only, not Stage 5."""
     uplift = [
-        _row("1. Lexical TF-IDF Baseline", 0.0174, 0.0, 0.0, 0.0, 0.0),
-        _row("2. Dense", 0.0211, 0.0037, 21.47, 0.0037, 21.47),
-        _row("3. Dense + Rerank", 0.0163, -0.0049, -23.06, -0.0011, -6.54),
-        _row("4. Dense + GNN + Rerank", 0.0265, 0.0102, 62.82, 0.0091, 52.17),
+        _row("1. Lexical TF-IDF Baseline", 0.0178, 0.0, 0.0, 0.0, 0.0),
+        _row("2. Dense", 0.0190, 0.0012, 6.74, 0.0012, 6.74),
+        _row("3. Dense + Rerank", 0.0077, -0.0113, -59.47, -0.0101, -56.74),
+        _row("4. Dense + GNN", 0.0300, 0.0223, 289.61, 0.0122, 68.54),
+        _row("5. Dense + GNN + Rerank", 0.0135, -0.0165, -55.0, -0.0043, -24.16),
     ]
-    dense_line, rerank_line, gnn_line = _key_findings(uplift)
+    dense_line, rerank_line, gnn_line, gnn_rerank_line = _key_findings(uplift)
     assert "outperform" in dense_line
     assert "DEMOTES" in rerank_line
     assert "dominant lift" in gnn_line
+    assert "demotes" in gnn_rerank_line
 
 
 def test_key_findings_flip_with_the_numbers() -> None:

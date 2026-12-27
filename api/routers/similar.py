@@ -5,10 +5,10 @@ Anchors on a product and searches its named vector (FR-2.1):
   visual          -> image (CLIP visual similarity)
   bought-together -> graph (GraphSAGE co-purchase similarity)
 
-No reranker, by design: the 2.7 evaluation showed the relevance cross-encoder
-DEMOTES complementary products (−23% nDCG) — /similar IS complementary
-retrieval, so results stay in ANN cosine order (same call as image queries
-in 3.7).
+No reranker, by design: the Story 2.7 evaluation showed the relevance
+cross-encoder demotes complementary co-purchase items (see eval_report.md) —
+/similar IS complementary retrieval, so results stay in ANN cosine order
+(same call as image queries in 3.7).
 
 Category scoping (FR-2.4): by default results are restricted to the anchor's
 own category (leaf-level category_id from the payload). "Same or adjacent"
@@ -49,12 +49,18 @@ async def similar(
     axis = params.axis or SimilarAxis(cfg.default_axis)
     vector_name = AXIS_VECTOR_NAME[axis]
 
-    anchor_vector = await ann.get_vector(asin, vector_name=vector_name)
-    if anchor_vector is None:
-        # distinguish unknown ASIN from a product missing this axis' vector
-        anchor_point = await ann.get_point(asin)
-        if anchor_point is None:
-            raise HTTPException(status_code=404, detail=f"unknown ASIN {asin!r}")
+    found_points = await ann.get_points(
+        [asin],
+        with_payload=True,
+        with_vectors=True,
+        vector_names=(vector_name,),
+    )
+    entry = found_points.get(asin)
+    if entry is None:
+        raise HTTPException(status_code=404, detail=f"unknown ASIN {asin!r}")
+    anchor_point, anchor_vecs = entry
+    anchor_vector = anchor_vecs.get(vector_name)
+    if not anchor_vector:
         raise HTTPException(
             status_code=404,
             detail=f"product {asin} has no {vector_name!r} vector "
@@ -63,8 +69,7 @@ async def similar(
 
     filters = _ann_filters(params) or {}  # type: ignore[arg-type]
     if params.category_id is None and not params.search_all:
-        anchor_point = await ann.get_point(asin)
-        anchor_cat = anchor_point.payload.get("category_id") if anchor_point else None
+        anchor_cat = anchor_point.payload.get("category_id")
         if anchor_cat is not None:
             filters["category_id"] = [str(anchor_cat)]  # default scope (FR-2.4)
 

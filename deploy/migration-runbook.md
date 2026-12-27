@@ -74,7 +74,7 @@ minikube start --driver=docker --gpus nvidia
 # Then deploy/runbook.md steps 2-8 verbatim: helm install minio/postgres/qdrant,
 # kubectl apply mlflow + minio-buckets-job, DVC remote config, .env in place.
 kubectl -n amazan-infra port-forward svc/minio 9000:9000
-uv run python core/config/verify_env.py   # 3/3 OK before proceeding
+uv run python -m core.config.verify_env   # 3/3 OK before proceeding
 ```
 
 ---

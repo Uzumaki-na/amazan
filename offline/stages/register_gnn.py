@@ -58,7 +58,7 @@ METRICS_PATH = DATA / "models" / "gnn-product-encoder" / "metrics.json"
 
 
 def _shared_yaml_value(key_path: str, default: str) -> str:
-    """Read a dotted path from shared.yaml (mlflow.experiment_name, models.gnn)."""
+    """Read a dotted path from shared.yaml (mlflow.experiment_name, mlflow.registry.gnn)."""
     import yaml
 
     with open(SHARED_YAML) as f:
@@ -73,7 +73,7 @@ def _shared_yaml_value(key_path: str, default: str) -> str:
 
 # AD-4 / AD-11: experiment + registry names sourced from shared.yaml, not hardcoded.
 EXPERIMENT = _shared_yaml_value("mlflow.experiment_name", "amazan-pipeline")
-REGISTRY_NAME = _shared_yaml_value("models.gnn", "amazan-gnn-product-encoder")
+REGISTRY_NAME = _shared_yaml_value("mlflow.registry.gnn", "amazan-gnn-product-encoder")
 
 TRACKING_URI = os.environ.get("MLFLOW_TRACKING_URI", "http://localhost:5000")
 # [Bug #1] Override the in-cluster endpoint to the host-reachable port-forward.
@@ -190,6 +190,17 @@ def main() -> int:
         # truth for "how good is this encoder", surfaced in the registry UI.
         per_cat = list(metrics["per_category"].values())
         mean_recall = sum(c["val_recall_at_10"] or 0.0 for c in per_cat) / len(per_cat)
+        total_test_edges = sum(c["test_edges"] for c in per_cat)
+        weighted_recall = (
+            sum((c["val_recall_at_10"] or 0.0) * c["test_edges"] for c in per_cat)
+            / max(total_test_edges, 1)
+        )
+        eligible = [
+            c["val_recall_at_10"]
+            for c in per_cat
+            if c["test_edges"] >= 50 and c["val_recall_at_10"] is not None
+        ]
+        mean_recall_min50 = sum(eligible) / len(eligible) if eligible else 0.0
         mean_loss = sum(c["final_loss"] for c in per_cat) / len(per_cat)
         total_nodes = sum(c["nodes"] for c in per_cat)
         peak_vram = max(c["peak_vram_gb"] for c in per_cat)
@@ -200,8 +211,9 @@ def main() -> int:
             f"Trained {cfg['epochs']} epochs/lr={cfg['lr']}/seed={cfg['seed']} | "
             f"neighbors={cfg['num_neighbors']} | layers={cfg['n_layers']} "
             f"hidden={cfg['hidden_dim']}.",
-            f"Mean recall@{cfg['recall_k']}={mean_recall:.4f} (unweighted over "
-            f"{len(per_cat)} cats) | mean loss={mean_loss:.4f}.",
+            f"Edge-weighted recall@{cfg['recall_k']}={weighted_recall:.4f} "
+            f"(filtered >=50 test edges: {mean_recall_min50:.4f}, "
+            f"unweighted all {len(per_cat)} cats: {mean_recall:.4f}) | mean loss={mean_loss:.4f}.",
             f"{total_nodes:,} products covered in {metrics['total_minutes']} min "
             f"total / peak VRAM {peak_vram}GB.",
             "Per-category recall@10: "
@@ -225,6 +237,8 @@ def main() -> int:
             mlflow.log_param("lr", cfg["lr"])
             mlflow.log_param("num_neighbors", json.dumps(cfg["num_neighbors"]))
             # aggregate metrics — what the registry-version table surfaces
+            mlflow.log_metric("edge_weighted_recall_at_10", weighted_recall)
+            mlflow.log_metric("mean_recall_at_10_min50", mean_recall_min50)
             mlflow.log_metric("mean_recall_at_10", mean_recall)
             mlflow.log_metric("mean_loss", mean_loss)
             mlflow.log_metric("total_products", total_nodes)
@@ -252,7 +266,8 @@ def main() -> int:
             REGISTRY_NAME,
             mv.version,
             description=f"v{mv.version} — GraphSAGE product encoder, "
-            f"mean recall@10={mean_recall:.4f}, 19 cats, "
+            f"edge-weighted recall@10={weighted_recall:.4f} "
+            f"(>=50 edges mean={mean_recall_min50:.4f}), 19 cats, "
             f"{total_nodes:,} products (production alias).",
         )
         client.set_registered_model_tag(REGISTRY_NAME, "model_type", "GraphSAGE")

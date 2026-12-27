@@ -13,7 +13,7 @@ Reads the raw corpus (metadata.parquet) and writes two artifacts:
 
 Rules (per Story 2.2 ACs):
 - price_normalized  = coalesce(price, listPrice * 0.85); non-positive/missing
-  counts as missing; NULL only when both are non-positive (ambiguous, <1%).
+  counts as missing; NULL only when both are non-positive (ambiguous, ~2.3%).
 - stars             clamped to [0.0, 5.0]; out-of-range rows logged.
 - reviews           Int32, negatives -> 0, nulls -> 0 (no reviews = 0).
 - isBestSeller      Boolean (raw already boolean).

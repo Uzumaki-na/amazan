@@ -258,11 +258,11 @@ copy core\config\.env.example core\config\.env
 
 **Verify connectivity:**
 ```powershell
-uv run python core/config/verify_env.py
+uv run python -m core.config.verify_env
 # → Pings MinIO, Qdrant, MLflow — all should return OK
 ```
 
-**Report back:** `uv run python core/config/verify_env.py`
+**Report back:** `uv run python -m core.config.verify_env`
 
 ---
 

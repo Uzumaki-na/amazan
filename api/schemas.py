@@ -165,9 +165,12 @@ class ExplainSignals(BaseModel):
     same_category: bool | None = None
     price_range: PriceRange | None = None
     budget_fit: BudgetFit | None = None
-    bought_together_frequency: float | None = Field(
+    graph_similarity: float | None = Field(
         default=None,
-        description="Co-purchase strength: graph-vector cosine (the learned collaborative signal)",
+        description=(
+            "GraphSAGE embedding cosine similarity "
+            "(learned co-purchase signal, not raw purchase frequency)"
+        ),
     )
     visual_similarity: float | None = Field(
         default=None, description="Image-vector cosine; null when either image vector is missing"

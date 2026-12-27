@@ -39,6 +39,7 @@ import pyarrow.parquet as pq
 from dotenv import load_dotenv
 from qdrant_client import QdrantClient
 from qdrant_client.models import (
+    Datatype,
     Distance,
     HnswConfigDiff,
     OptimizersConfigDiff,
@@ -140,7 +141,11 @@ def _create_collection(client: QdrantClient, cfg: dict) -> None:
 
         _t.sleep(3)
     vectors = {
-        name: VectorParams(size=v["dims"], distance=Distance.COSINE)
+        name: VectorParams(
+            size=v["dims"],
+            distance=Distance.COSINE,
+            datatype=Datatype.FLOAT16 if v.get("dtype") == "fp16" else Datatype.FLOAT32,
+        )
         for name, v in cfg["qdrant"]["vectors"].items()
     }
     # HNSW config at collection level (applies to all named vectors).
@@ -162,18 +167,26 @@ def _create_collection(client: QdrantClient, cfg: dict) -> None:
         "create_collection",
     )
     # payload field indexes for filter queries (AD-4 payload schema)
-    kw = {"asin", "category_id", "category_name", "isBestSeller"}
+    kw = {"asin", "category_id", "category_name"}
+    bo = {"isBestSeller"}
     fl = {"price_normalized", "stars"}
-    for field in cfg["qdrant"]["payload_fields"] + ["asin", "category_name"]:
+    indexed_fields = list(
+        dict.fromkeys(cfg["qdrant"]["payload_fields"] + ["asin", "category_name"])
+    )
+    for field in indexed_fields:
         schema = (
             PayloadSchemaType.KEYWORD
             if field in kw
+            else PayloadSchemaType.BOOL
+            if field in bo
             else PayloadSchemaType.FLOAT
             if field in fl
             else PayloadSchemaType.INTEGER
         )
         _retry(
-            lambda: client.create_payload_index(COLLECTION, field_name=field, field_schema=schema),
+            lambda f=field, s=schema: client.create_payload_index(
+                COLLECTION, field_name=f, field_schema=s
+            ),
             f"create_payload_index({field})",
         )
 
@@ -252,7 +265,7 @@ def main() -> int:
         pay = payload.to_dict(as_series=False)
         del payload
         print(
-            f"  streaming {n_total:,} points row-group by row-group (batch={BATCH}, wait=False)..."
+            f"  streaming {n_total:,} points row-group by row-group (batch={BATCH}, wait=True)..."
         )
         t0 = time.time()
         upserted = 0
@@ -305,9 +318,9 @@ def main() -> int:
             print(f"    {upserted:,}/{n_total:,} ({rate:.0f} pts/sec, ETA {eta / 60:.1f} min)")
             del points, t_vecs, i_vecs, g_slice
             offset += n_rg
-        # re-enable HNSW indexing (was disabled during bulk upload). This
-        # triggers a one-shot background index build over the inserted vectors.
-        print("  re-enabling HNSW index build (post-upload)...")
+        # re-enable HNSW indexing (was disabled during bulk upload) and wait
+        # until the background optimizer actually completes and reports green.
+        print("  re-enabling HNSW index build (post-upload) and waiting for green...")
         opt = cfg["qdrant"]["optimizer"]
         client.update_collection(
             collection_name=COLLECTION,
@@ -317,6 +330,30 @@ def main() -> int:
                 max_optimization_threads=opt["max_optimization_threads"],  # cap CPU
             ),
         )
+        deadline = time.time() + 14400  # 4h ceiling for laptop HNSW build (~2.4h measured)
+        indexed_vectors = 0
+        col_status = "unknown"
+        while time.time() < deadline:
+            info = client.get_collection(COLLECTION)
+            col_status = str(info.status).split(".")[-1].lower()
+            indexed_vectors = int(info.indexed_vectors_count or 0)
+            if col_status == "green" and indexed_vectors > 0:
+                print(
+                    f"  HNSW index GREEN: {indexed_vectors:,} indexed vectors "
+                    f"across {info.segments_count} segments"
+                )
+                break
+            print(
+                f"    waiting for HNSW: status={col_status} indexed={indexed_vectors:,} "
+                f"segments={info.segments_count} optimizer={info.optimizer_status}",
+                flush=True,
+            )
+            time.sleep(15)
+        else:
+            raise RuntimeError(
+                f"Qdrant collection '{COLLECTION}' did not reach green HNSW state within timeout "
+                f"(status={col_status}, indexed_vectors={indexed_vectors:,})"
+            )
         wall = time.time() - t0
     except Exception as e:
         print(f"\nERROR during upsert: {type(e).__name__}: {e}")
@@ -325,24 +362,33 @@ def main() -> int:
 
     # final count + stats
     final_count = client.count(COLLECTION, exact=True).count
-    # estimate on-disk size from vector dims (rough: fp32 * dims + payload)
-    vec_bytes = sum(v["dims"] for v in cfg["qdrant"]["vectors"].values()) * 4  # fp32
+    # estimate raw vector bytes from configured dtype (fp16=2B, fp32=4B)
+    vec_bytes = sum(
+        v["dims"] * (2 if v.get("dtype") == "fp16" else 4)
+        for v in cfg["qdrant"]["vectors"].values()
+    )
     est_size_gb = (final_count * vec_bytes) / (1024**3)
     stats = {
         "collection": COLLECTION,
         "qdrant_version": client.info().version,
         "total_points": final_count,
+        "indexed_vectors": indexed_vectors,
+        "collection_status": col_status,
         "text_coverage": n_total,
         "image_coverage": n_total - n_partial_image,
         "graph_coverage": n_total,
         "partial_image_omitted": n_partial_image,
         "wall_seconds": round(wall, 1),
         "throughput_pts_sec": round(final_count / wall, 1),
-        "estimated_index_size_gb": round(est_size_gb, 2),
+        "vector_storage_dtype": "fp16",
+        "estimated_raw_vector_gb": round(est_size_gb, 2),
         "hnsw": cfg["qdrant"]["hnsw"],
         "optimizer": cfg["qdrant"]["optimizer"],
-        "payload_fields": cfg["qdrant"]["payload_fields"]
-        + ["asin", "category_name", "title", "imgUrl"],
+        "payload_fields": list(
+            dict.fromkeys(
+                cfg["qdrant"]["payload_fields"] + ["asin", "category_name", "title", "imgUrl"]
+            )
+        ),
     }
     STATS_OUT.parent.mkdir(parents=True, exist_ok=True)
     STATS_OUT.write_text(json.dumps(stats, indent=2))

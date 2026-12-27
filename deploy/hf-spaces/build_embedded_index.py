@@ -158,12 +158,15 @@ def main() -> int:
 
     # payload indexes mirror build_index.py (AD-4 schema) so Tier-1 filtered
     # queries don't linear-scan payloads
-    _kw = {"asin", "category_id", "category_name", "isBestSeller"}
+    _kw = {"asin", "category_id", "category_name"}
+    _bo = {"isBestSeller"}
     _fl = {"price_normalized", "stars"}
-    for field in cfg["qdrant"]["payload_fields"] + ["asin", "category_name"]:
+    for field in dict.fromkeys(cfg["qdrant"]["payload_fields"] + ["asin", "category_name"]):
         schema = (
             PayloadSchemaType.KEYWORD
             if field in _kw
+            else PayloadSchemaType.BOOL
+            if field in _bo
             else PayloadSchemaType.FLOAT
             if field in _fl
             else PayloadSchemaType.INTEGER

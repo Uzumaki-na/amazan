@@ -298,3 +298,36 @@ class QdrantAnnAdapter(ANNPort):
             raw = vector.get(vector_name)
             return [float(x) for x in raw] if raw else None
         return [float(x) for x in vector] if vector else None
+
+    async def get_points(
+        self,
+        asins: list[str],
+        *,
+        with_payload: bool = True,
+        with_vectors: bool = False,
+        vector_names: tuple[str, ...] = ("text_dense", "image", "graph"),
+    ) -> dict[str, tuple[ScoredCandidate, dict[str, list[float]]]]:
+        """Single-round-trip batch lookup for payloads and/or named vectors."""
+        if not asins:
+            return {}
+        unique_asins = list(dict.fromkeys(asins))
+        id_to_asin = {self._point_id(a): a for a in unique_asins}
+        points = await asyncio.to_thread(
+            self._client.retrieve,
+            collection_name=self.collection,
+            ids=list(id_to_asin.keys()),
+            with_payload=with_payload,
+            with_vectors=list(vector_names) if with_vectors else False,
+        )
+        out: dict[str, tuple[ScoredCandidate, dict[str, list[float]]]] = {}
+        for p in points:
+            payload = dict(p.payload or {})
+            asin = payload.get("asin") or id_to_asin.get(str(p.id), str(p.id))
+            vecs: dict[str, list[float]] = {}
+            if with_vectors and isinstance(p.vector, dict):
+                for vn in vector_names:
+                    raw = p.vector.get(vn)
+                    if raw:
+                        vecs[vn] = [float(x) for x in raw]
+            out[asin] = (ScoredCandidate(asin=asin, score=0.0, payload=payload), vecs)
+        return out

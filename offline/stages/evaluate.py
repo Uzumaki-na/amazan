@@ -1,11 +1,13 @@
 """Story 2.7 — Evaluation Pipeline (ranx + MLflow).
 
-Measures retrieval quality on the held-out bought-together test slice (from Story 2.3)
-across 4 progressive retrieval pipelines:
+Measures retrieval quality on the user-held-out bought-together test slice
+(from Story 2.3) across 5 progressive retrieval stages plus non-neural 2-hop
+graph baselines (Common Neighbors, Adamic-Adar):
   1. Lexical TF-IDF Baseline (TfidfVectorizer cosine/dot-product matching)
   2. Dense ANN (BGE-M3 1024-d dense text vectors)
-  3. Dense + Rerank (BGE-M3 + BGE-Reranker-v2-m3 top-K)
-  4. Dense + GNN + Rerank (BGE-M3 + GraphSAGE 64-d fusion + BGE-Reranker-v2-M3)
+  3. Dense + Rerank (BGE-M3 + BGE-Reranker-v2-M3 top-K)
+  4. Dense + GNN (BGE-M3 + GraphSAGE 64-d fusion, cold-start guarded)
+  5. Dense + GNN + Rerank (fusion + BGE-Reranker-v2-M3 top-K)
 
 Computes ranx metrics: nDCG@10, recall@10, MRR@10.
 Computes stage-over-stage uplift and writes:
@@ -140,9 +142,10 @@ def _load_embedding_matrix(parquet_path: Path, all_asins: list[str]) -> tuple[to
             mat[i] = np.frombuffer(blobs[j], dtype=np.float16)
     del df, blobs, pos
 
+    # Stream into numpy/CPU then move with pin-free copy to avoid Windows WDDM spikes
     tensor = torch.from_numpy(mat)
     if DEVICE.type == "cuda":
-        tensor = tensor.to(DEVICE)  # stays fp16 (~2.8GB for 1.36M x 1024-d)
+        tensor = tensor.to(DEVICE, non_blocking=False)  # stays fp16 (~2.8GB for 1.36M x 1024-d)
     else:
         tensor = tensor.float().to(DEVICE)
     del mat
@@ -211,7 +214,7 @@ def evaluate_dense(
     candidate_k: int,
 ) -> tuple[dict[str, dict[str, float]], dict[str, list[tuple[str, float]]]]:
     """Stage 2: Dense text embedding retrieval (BGE-M3 1024-d)."""
-    print("\n[Stage 2/4] Running Dense ANN (BGE-M3) retrieval...", flush=True)
+    print("\n[Stage 2/5] Running Dense ANN (BGE-M3) retrieval...", flush=True)
     t0 = time.time()
 
     asin_to_idx = {a: i for i, a in enumerate(all_asins)}
@@ -281,7 +284,7 @@ def _score_pairs_with_reranker(
     if RERANKER_BACKEND == "onnx":
         return _score_pairs_onnx(pairs, batch_size=batch_size)
     all_scores: list[float] = []
-    with torch.no_grad():
+    with torch.inference_mode():
         for i in range(0, len(pairs), batch_size):
             chunk = pairs[i : i + batch_size]
             inputs = tokenizer(
@@ -322,8 +325,15 @@ def evaluate_dense_gnn(
     text_embeddings: torch.Tensor,
     graph_embeddings: torch.Tensor,
     candidate_k: int,
+    *,
+    train_nodes: set[str] | None = None,
 ) -> tuple[dict[str, dict[str, float]], dict[str, list[tuple[str, float]]]]:
-    """Stage 4: Dense + GraphSAGE Fusion (no reranker)."""
+    """Stage 4: Dense + GraphSAGE Fusion (no reranker).
+
+    When ``train_nodes`` is provided, cold-start queries absent from the train
+    graph fall back to pure dense text similarity (alpha=0.0) instead of being
+    degraded by an isolated GNN root-transform vector.
+    """
     print("\n[Stage 4/5] Running Dense + GNN Fusion (no reranker)...", flush=True)
     t0 = time.time()
 
@@ -331,17 +341,26 @@ def evaluate_dense_gnn(
     q_indices = torch.tensor(
         [asin_to_idx[q] for q in sampled_queries], dtype=torch.long, device=DEVICE
     )
+    alpha_default = 0.35
+    alphas = torch.tensor(
+        [
+            alpha_default if (train_nodes is None or q in train_nodes) else 0.0
+            for q in sampled_queries
+        ],
+        dtype=text_embeddings.dtype,
+        device=DEVICE,
+    )
 
     run_dict: dict[str, dict[str, float]] = {}
     top_candidates: dict[str, list[tuple[str, float]]] = {}
     batch_size = 64
-    alpha = 0.35  # text (0.65) + graph (0.35) fusion
     with torch.no_grad():
         for start in range(0, len(sampled_queries), batch_size):
             batch_idx = q_indices[start : start + batch_size]
+            batch_alpha = alphas[start : start + batch_size, None]
             sim_text = text_embeddings[batch_idx] @ text_embeddings.T
             sim_graph = graph_embeddings[batch_idx] @ graph_embeddings.T
-            sim_fused = (1.0 - alpha) * sim_text + alpha * sim_graph
+            sim_fused = (1.0 - batch_alpha) * sim_text + batch_alpha * sim_graph
             del sim_text, sim_graph
             for q_asin, cands in _topk_from_sims(
                 sim_fused, batch_idx, sampled_queries, all_asins, candidate_k, start
@@ -376,13 +395,76 @@ def evaluate_dense_gnn_rerank(
     return run_dict
 
 
+def _evaluate_graph_heuristics(
+    sampled_queries: list[str],
+    all_asins: list[str],
+    train_edges: pl.DataFrame,
+    top_k: int = TOP_K,
+) -> tuple[dict[str, dict[str, float]], dict[str, dict[str, float]], set[str]]:
+    """Non-neural 2-hop baselines (Common Neighbors, Adamic-Adar) on undirected train graph."""
+    from collections import defaultdict
+
+    adj: dict[str, set[str]] = defaultdict(set)
+    for a, b in zip(train_edges["asin_a"].to_list(), train_edges["asin_b"].to_list()):
+        adj[a].add(b)
+        adj[b].add(a)
+
+    fallback_doc = all_asins[0]
+    run_cn: dict[str, dict[str, float]] = {}
+    run_aa: dict[str, dict[str, float]] = {}
+    for q in sampled_queries:
+        nq = adj.get(q)
+        if not nq:
+            run_cn[q] = {fallback_doc: 0.0}
+            run_aa[q] = {fallback_doc: 0.0}
+            continue
+        cn_scores: dict[str, float] = defaultdict(float)
+        aa_scores: dict[str, float] = defaultdict(float)
+        for u in nq:
+            deg_u = len(adj[u])
+            w = 1.0 / np.log1p(deg_u) if deg_u > 1 else 1.0
+            for v in adj[u]:
+                if v == q or v in nq:
+                    continue
+                cn_scores[v] += 1.0
+                aa_scores[v] += w
+        if cn_scores:
+            run_cn[q] = dict(sorted(cn_scores.items(), key=lambda x: -x[1])[:top_k])
+            run_aa[q] = dict(sorted(aa_scores.items(), key=lambda x: -x[1])[:top_k])
+        else:
+            run_cn[q] = {fallback_doc: 0.0}
+            run_aa[q] = {fallback_doc: 0.0}
+    return run_cn, run_aa, set(adj.keys())
+
+
+def _bootstrap_ci(vals: np.ndarray, n_boot: int = 2000, seed: int = SEED) -> tuple[float, float]:
+    rng = np.random.default_rng(seed)
+    means = vals[rng.integers(0, len(vals), size=(n_boot, len(vals)))].mean(axis=1)
+    return float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))
+
+
+def _paired_bootstrap_p(
+    a: np.ndarray, b: np.ndarray, n_boot: int = 2000, seed: int = SEED
+) -> tuple[float, float, float, float]:
+    diff = a - b
+    rng = np.random.default_rng(seed)
+    means = diff[rng.integers(0, len(diff), size=(n_boot, len(diff)))].mean(axis=1)
+    p = 2.0 * min(float((means <= 0).mean()), float((means >= 0).mean()))
+    return (
+        float(diff.mean()),
+        float(np.percentile(means, 2.5)),
+        float(np.percentile(means, 97.5)),
+        p,
+    )
+
+
 def _key_findings(uplift: list[dict]) -> list[str]:
-    """Data-driven findings — direction is read off the numbers, never asserted."""
+    """Data-driven findings — compares Stage 4 (no reranker) vs best text-only."""
     dense, rerank = uplift[1], uplift[2]
     best_text = max(u["ndcg@10"] for u in uplift[:3])
     has_gnn_only = len(uplift) >= 5
-    gnn_only = uplift[3] if has_gnn_only else None
-    gnn = uplift[4] if has_gnn_only else uplift[3]
+    gnn_best = uplift[3] if has_gnn_only else uplift[3]
+    gnn_rerank = uplift[4] if has_gnn_only else None
 
     dense_delta = dense.get("delta_vs_tfidf_ndcg", dense.get("delta_vs_bm25_ndcg", 0.0))
     if dense_delta > 0:
@@ -413,53 +495,50 @@ def _key_findings(uplift: list[dict]) -> list[str]:
 
     lines = [dense_line, rerank_line]
 
-    if gnn_only is not None:
-        gnn_only_base = gnn_only.get(
-            "delta_vs_tfidf_ndcg", gnn_only.get("delta_vs_bm25_ndcg", 0.0)
-        )
-        gnn_only_delta = gnn_only["ndcg@10"] - best_text
-        rerank_on_gnn = gnn["ndcg@10"] - gnn_only["ndcg@10"]
+    gnn_base = gnn_best.get("delta_vs_tfidf_ndcg", gnn_best.get("delta_vs_bm25_ndcg", 0.0))
+    gnn_delta = gnn_best["ndcg@10"] - best_text
+    if gnn_delta > 0:
         lines.append(
             f"- **Dense + GNN (no reranker) vs TF-IDF / Best Text**: nDCG@10 "
-            f"{gnn_only_base:+.4f} ({gnn_only['total_uplift_pct']:+.1f}% vs TF-IDF), "
-            f"{gnn_only_delta:+.4f} vs best text-only; adding cross-encoder rerank on top of GNN "
-            f"changes nDCG@10 by {rerank_on_gnn:+.4f}."
-        )
-
-    gnn_base = gnn.get("delta_vs_tfidf_ndcg", gnn.get("delta_vs_bm25_ndcg", 0.0))
-    gnn_delta = gnn["ndcg@10"] - best_text
-    if gnn_delta > 0:
-        gnn_line = (
-            f"- **GNN Fusion (full stack) vs TF-IDF**: nDCG@10 {gnn_base:+.4f} "
-            f"({gnn['total_uplift_pct']:+.1f}%), and {gnn_delta:+.4f} vs the best text-only "
-            "stage — the GraphSAGE collaborative signal is the dominant lift, surfacing "
-            "complementary products that text similarity misses."
+            f"{gnn_base:+.4f} ({gnn_best['total_uplift_pct']:+.1f}% vs TF-IDF), "
+            f"{gnn_delta:+.4f} vs best text-only — GraphSAGE fusion provides the dominant lift "
+            "over text-only retrieval."
         )
     else:
-        gnn_line = (
-            f"- **GNN Fusion (full stack) vs TF-IDF**: nDCG@10 {gnn_base:+.4f} "
-            f"({gnn['total_uplift_pct']:+.1f}%), but {gnn_delta:+.4f} vs the best text-only "
-            "stage — graph fusion does not beat text-only retrieval at this candidate depth."
+        lines.append(
+            f"- **Dense + GNN (no reranker) vs TF-IDF / Best Text**: nDCG@10 "
+            f"{gnn_base:+.4f} ({gnn_best['total_uplift_pct']:+.1f}% vs TF-IDF), "
+            f"{gnn_delta:+.4f} vs best text-only — graph fusion does not beat text-only "
+            "retrieval at this candidate depth."
         )
 
-    lines.append(gnn_line)
+    if gnn_rerank is not None:
+        rerank_on_gnn = gnn_rerank["ndcg@10"] - gnn_best["ndcg@10"]
+        direction = "demotes" if rerank_on_gnn < 0 else "improves"
+        lines.append(
+            f"- **Cross-Encoder Rerank on Dense + GNN**: nDCG@10 {rerank_on_gnn:+.4f} "
+            f"({gnn_rerank['uplift_vs_prev_pct']:+.1f}% vs Stage 4, "
+            f"{gnn_rerank['total_uplift_pct']:+.1f}% vs TF-IDF) — reranking {direction} "
+            "co-purchase fusion results."
+        )
+
     return lines
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Evaluate offline retrieval pipeline (Story 2.7)")
     parser.add_argument(
-        "--samples", type=int, default=500, help="Number of held-out test queries to evaluate"
+        "--samples", type=int, default=2000, help="Number of held-out test queries to evaluate"
     )
     parser.add_argument(
         "--reranker-backend",
         choices=["torch", "onnx"],
         default="torch",
-        help="score stage 3/4 pairs with eager torch or the int8 ORT graph (DW-2)",
+        help="score stage 3/5 pairs with eager torch or the int8 ORT graph (DW-2)",
     )
     args = parser.parse_args()
     global RERANKER_BACKEND  # noqa: PLW0603
-    RERANKER_BACKEND = parser.parse_args().reranker_backend
+    RERANKER_BACKEND = args.reranker_backend
 
     cfg = _cfg()
     search_cfg = cfg.get("search", {})
@@ -470,8 +549,19 @@ def main() -> int:
     print(f"Device: {DEVICE}{gpu_name}")
     print(f"Candidate pool per query: top-{candidate_k}")
 
+    import gc
+
     qrels_dict, sampled_queries, asin_to_title, all_asins = load_data(sample_queries=args.samples)
     qrels = Qrels(qrels_dict)
+    train_edges = pl.read_parquet(EDGES_PATH).filter(pl.col("split") == "train")
+    run_cn_dict, run_aa_dict, train_nodes = _evaluate_graph_heuristics(
+        sampled_queries, all_asins, train_edges, top_k=TOP_K
+    )
+    del train_edges
+    gc.collect()
+
+    # Run Stage 1 (CPU TF-IDF) before allocating GPU embeddings/reranker
+    run_tfidf_dict = evaluate_tfidf(sampled_queries, asin_to_title, all_asins, candidate_k)
 
     print("Loading text embeddings (1024-d)...", flush=True)
     text_embeddings, text_missing = _load_embedding_matrix(TEXT_PATH, all_asins)
@@ -481,6 +571,23 @@ def main() -> int:
     graph_embeddings, graph_missing = _load_embedding_matrix(GRAPH_PATH, all_asins)
     print(f"  loaded {tuple(graph_embeddings.shape)}; {graph_missing:,} ASINs missing -> zero vec")
 
+    # Run embedding retrieval stages first, then free GPU tensors before loading the reranker
+    run_dense_dict, top_candidates = evaluate_dense(
+        sampled_queries, all_asins, text_embeddings, candidate_k
+    )
+    run_gnn_dict, gnn_candidates = evaluate_dense_gnn(
+        sampled_queries,
+        all_asins,
+        text_embeddings,
+        graph_embeddings,
+        candidate_k,
+        train_nodes=train_nodes,
+    )
+    del text_embeddings, graph_embeddings
+    gc.collect()
+    if DEVICE.type == "cuda":
+        torch.cuda.empty_cache()
+
     reranker_path = _resolve_reranker_path()
     print(f"Loading {RERANKER_NAME} cross-encoder from {reranker_path}...", flush=True)
     tokenizer = AutoTokenizer.from_pretrained(reranker_path)
@@ -489,11 +596,6 @@ def main() -> int:
         reranker_model = reranker_model.half()
     reranker_model = reranker_model.to(DEVICE).eval()
 
-    # Execute the 5 retrieval stages
-    run_tfidf_dict = evaluate_tfidf(sampled_queries, asin_to_title, all_asins, candidate_k)
-    run_dense_dict, top_candidates = evaluate_dense(
-        sampled_queries, all_asins, text_embeddings, candidate_k
-    )
     print("\n[Stage 3/5] Running Dense + Cross-Encoder Reranking...")
     print("  (BGE-Reranker-v2-M3)", flush=True)
     t_rerank = time.time()
@@ -501,9 +603,6 @@ def main() -> int:
         sampled_queries, top_candidates, asin_to_title, tokenizer, reranker_model
     )
     print(f"Dense + Rerank complete in {time.time() - t_rerank:.1f}s")
-    run_gnn_dict, gnn_candidates = evaluate_dense_gnn(
-        sampled_queries, all_asins, text_embeddings, graph_embeddings, candidate_k
-    )
     print("\n[Stage 5/5] Running Dense + GNN + Cross-Encoder Reranking...")
     t_gnn_rerank = time.time()
     run_gnn_rerank_dict = _rerank_top_candidates(
@@ -513,19 +612,36 @@ def main() -> int:
 
     # Calculate metrics with ranx
     metrics = ["ndcg@10", "recall@10", "mrr@10"]
-    print("\nComputing ranx metrics across all stages...", flush=True)
+    print("\nComputing ranx metrics across all stages + baselines...", flush=True)
 
-    res_tfidf = evaluate(qrels, Run(run_tfidf_dict), metrics)
-    res_dense = evaluate(qrels, Run(run_dense_dict), metrics)
-    res_rerank = evaluate(qrels, Run(run_rerank_dict), metrics)
-    res_gnn = evaluate(qrels, Run(run_gnn_dict), metrics)
-    res_gnn_rerank = evaluate(qrels, Run(run_gnn_rerank_dict), metrics)
+    r_tfidf = Run(run_tfidf_dict)
+    r_dense = Run(run_dense_dict)
+    r_rerank = Run(run_rerank_dict)
+    r_gnn = Run(run_gnn_dict)
+    r_gnn_rerank = Run(run_gnn_rerank_dict)
+    res_tfidf = evaluate(qrels, r_tfidf, metrics)
+    res_dense = evaluate(qrels, r_dense, metrics)
+    res_rerank = evaluate(qrels, r_rerank, metrics)
+    res_gnn = evaluate(qrels, r_gnn, metrics)
+    res_gnn_rerank = evaluate(qrels, r_gnn_rerank, metrics)
+    res_cn = evaluate(qrels, Run(run_cn_dict), metrics)
+    res_aa = evaluate(qrels, Run(run_aa_dict), metrics)
+
+    # Bootstrap 95% CIs + paired significance tests
+    pq_tfidf = np.array([r_tfidf.scores["ndcg@10"][q] for q in sampled_queries])
+    pq_dense = np.array([r_dense.scores["ndcg@10"][q] for q in sampled_queries])
+    pq_gnn = np.array([r_gnn.scores["ndcg@10"][q] for q in sampled_queries])
+    in_train_mask = np.array([q in train_nodes for q in sampled_queries])
+    cold_mask = ~in_train_mask
+    d_vs_t = _paired_bootstrap_p(pq_dense, pq_tfidf)
+    g_vs_d = _paired_bootstrap_p(pq_gnn, pq_dense)
+    g_vs_t = _paired_bootstrap_p(pq_gnn, pq_tfidf)
 
     stages_results = [
         {"stage": "1. Lexical TF-IDF Baseline", **res_tfidf},
         {"stage": "2. Dense (BGE-M3 1024-d)", **res_dense},
         {"stage": "3. Dense + Rerank (BGE-Reranker-v2-M3)", **res_rerank},
-        {"stage": "4. Dense + GNN (GraphSAGE Fusion)", **res_gnn},
+        {"stage": "4. Dense + GNN (GraphSAGE Fusion, cold-start guarded)", **res_gnn},
         {"stage": "5. Dense + GNN + Rerank (GraphSAGE Fusion)", **res_gnn_rerank},
     ]
 
@@ -563,8 +679,9 @@ def main() -> int:
     report_lines = [
         "# Retrieval & Recommendation Evaluation Report (Story 2.7)",
         "",
-        f"**Evaluated on:** Held-out Bought-Together Test Split "
-        f"({len(sampled_queries)} sampled queries)",
+        f"**Evaluated on:** User-held-out Bought-Together Test Split "
+        f"({len(sampled_queries)} sampled queries; "
+        f"{int(in_train_mask.sum())} in-train, {int(cold_mask.sum())} cold-start)",
         f"**Candidate pool:** top-{candidate_k} per query, reranked where applicable",
         f"**Date:** {time.strftime('%Y-%m-%d %H:%M:%S')}",
         "",
@@ -580,12 +697,47 @@ def main() -> int:
             f"{row['uplift_vs_prev_pct']:+.1f}% | {row['total_uplift_pct']:+.1f}% |"
         )
 
+    report_lines.extend(
+        [
+            "",
+            "## Non-Neural Graph Baselines (undirected train graph)",
+            "",
+            "| Baseline | nDCG@10 | Recall@10 | MRR@10 |",
+            "| :--- | :---: | :---: | :---: |",
+            f"| Common Neighbors (2-hop) | {res_cn['ndcg@10']:.4f} | "
+            f"{res_cn['recall@10']:.4f} | {res_cn['mrr@10']:.4f} |",
+            f"| Adamic-Adar (2-hop) | {res_aa['ndcg@10']:.4f} | "
+            f"{res_aa['recall@10']:.4f} | {res_aa['mrr@10']:.4f} |",
+            "",
+            "## Bootstrap 95% CIs & Stratified Slices",
+            "",
+            f"- **Paired Dense − TF-IDF**: {d_vs_t[0]:+.4f} "
+            f"(95% CI `[{d_vs_t[1]:+.4f}, {d_vs_t[2]:+.4f}]`, p={d_vs_t[3]:.4f})",
+            f"- **Paired Dense+GNN − Dense**: {g_vs_d[0]:+.4f} "
+            f"(95% CI `[{g_vs_d[1]:+.4f}, {g_vs_d[2]:+.4f}]`, p={g_vs_d[3]:.4f})",
+            f"- **Paired Dense+GNN − TF-IDF**: {g_vs_t[0]:+.4f} "
+            f"(95% CI `[{g_vs_t[1]:+.4f}, {g_vs_t[2]:+.4f}]`, p={g_vs_t[3]:.4f})",
+            f"- **In-train queries (`n={int(in_train_mask.sum())}`)**: "
+            f"TF-IDF `{pq_tfidf[in_train_mask].mean():.4f}` | "
+            f"Dense `{pq_dense[in_train_mask].mean():.4f}` | "
+            f"Dense+GNN `{pq_gnn[in_train_mask].mean():.4f}`",
+        ]
+    )
+    if cold_mask.sum() > 0:
+        report_lines.append(
+            f"- **Cold-start queries (`n={int(cold_mask.sum())}`)**: "
+            f"TF-IDF `{pq_tfidf[cold_mask].mean():.4f}` | "
+            f"Dense `{pq_dense[cold_mask].mean():.4f}` | "
+            f"Dense+GNN (guarded) `{pq_gnn[cold_mask].mean():.4f}`"
+        )
+
     report_lines.extend(["", "## Key Findings"])
     report_lines.extend(_key_findings(uplift_table))
     report_lines.append(
         "- **Honest framing**: absolute values are low by design — ranking the exact "
         "co-purchased partner among 1.36M candidates with no click feedback is a hard "
-        "task. The stage-over-stage deltas are the signal (small, honest; no SOTA claims)."
+        "task. Stage 4 fusion falls back to pure Dense for cold-start products absent "
+        "from the train graph."
     )
     (EVAL_DIR / "eval_report.md").write_text(
         "\n".join(report_lines),
@@ -596,13 +748,19 @@ def main() -> int:
     print("EVALUATION RESULTS SUMMARY")
     print("=" * 60)
     print(df_uplift)
+    print(f"Common Neighbors (2-hop): {res_cn}")
+    print(f"Adamic-Adar (2-hop):      {res_aa}")
     print("=" * 60)
     print(f"Artifacts saved to {EVAL_DIR}/uplift_table.parquet and {EVAL_DIR}/eval_report.md")
 
-    # MLflow logging (best-effort)
+    # MLflow logging (best-effort; host-side override for MinIO artifact upload)
     try:
         import mlflow
+        from dotenv import load_dotenv
 
+        load_dotenv(ROOT / "core" / "config" / ".env")
+        os.environ["MLFLOW_S3_ENDPOINT_URL"] = "http://localhost:9000"
+        os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-1")
         mlflow.set_tracking_uri(os.environ.get("MLFLOW_TRACKING_URI", "http://localhost:5000"))
         mlflow.set_experiment(cfg.get("mlflow", {}).get("experiment_name", "amazan-pipeline"))
         with mlflow.start_run(run_name="eval-pipeline"):
@@ -614,6 +772,8 @@ def main() -> int:
                 mlflow.log_metric(f"{prefix}_ndcg_10", row["ndcg@10"])
                 mlflow.log_metric(f"{prefix}_recall_10", row["recall@10"])
                 mlflow.log_metric(f"{prefix}_mrr_10", row["mrr@10"])
+            mlflow.log_metric("baseline_cn_ndcg_10", round(res_cn["ndcg@10"], 4))
+            mlflow.log_metric("baseline_aa_ndcg_10", round(res_aa["ndcg@10"], 4))
             mlflow.log_artifact(str(EVAL_DIR / "uplift_table.parquet"))
             mlflow.log_artifact(str(EVAL_DIR / "eval_report.md"))
         print("Logged eval metrics and artifacts to MLflow.")

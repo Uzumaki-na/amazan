@@ -24,13 +24,19 @@ spec:
             - |
               set -e
               echo "Installing MLflow dependencies..."
-              pip install --no-cache-dir mlflow==3.14.0 "psycopg[binary]" boto3 minio-sdk
+              # NOTE: build a dedicated pinned image for production; avoid unverified wrappers.
+              pip install --no-cache-dir \
+                mlflow==3.15.0 \
+                "sqlalchemy==2.0.51" \
+                "psycopg2-binary==2.9.10" \
+                boto3==1.43.58 \
+                minio==7.2.20
               echo "Starting MLflow server..."
               exec mlflow server \
                 --host 0.0.0.0 \
                 --port 5000 \
                 --workers 2 \
-                --backend-store-uri postgresql+psycopg://$PG_USER:$PG_PASSWORD@$PG_HOST:5432/$PG_DATABASE \
+                --backend-store-uri postgresql://$PG_USER:$PG_PASSWORD@$PG_HOST:5432/$PG_DATABASE \
                 --default-artifact-root s3://amazan-mlflow/ \
                 --artifacts-destination s3://amazan-mlflow/
           env:
@@ -46,7 +52,10 @@ spec:
             - name: PG_DATABASE
               value: mlflow
             - name: AWS_ACCESS_KEY_ID
-              value: minioadmin
+              valueFrom:
+                secretKeyRef:
+                  name: minio
+                  key: rootUser
             - name: AWS_SECRET_ACCESS_KEY
               valueFrom:
                 secretKeyRef:

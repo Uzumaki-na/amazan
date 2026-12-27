@@ -5,7 +5,7 @@ Reads shared.yaml + .env, then pings each service endpoint.
 Reports OK / FAIL per service.
 
 Usage:
-    uv run python core/config/verify_env.py
+    uv run python -m core.config.verify_env
 """
 
 from __future__ import annotations
@@ -83,7 +83,7 @@ def main() -> int:
     print(f"  [FAIL]  {total - passed} service(s) unreachable. Likely causes:\n")
     for name, r in results:
         if not r.ok:
-            sname = name.lower().replace("mlflow", "mlflow").replace("minio", "minio")
+            sname = name.lower()
             print(f"     {name}:")
             print(f"       • Is {name} running?  kubectl -n amazan-infra get pods | grep {sname}")
             print(f"       • Port-forward?  kubectl -n amazan-infra port-forward svc/{sname}")

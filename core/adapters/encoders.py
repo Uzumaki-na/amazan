@@ -272,6 +272,8 @@ class MultimodalEncoder(EncoderPort):
         # FlagEmbedding normalizes; verify (don't blind-trust), renormalize
         # only on failure — mirrors the offline stage's fp16 precision note.
         norm = float(np.linalg.norm(dense))
+        if norm == 0.0 or not math.isfinite(norm):
+            raise RuntimeError(f"text encoder produced degenerate vector norm: {norm!r}")
         if not math.isclose(norm, 1.0, rel_tol=0.01):
             dense = dense / norm
         return dense.tolist()

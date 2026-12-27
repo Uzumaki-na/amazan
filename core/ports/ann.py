@@ -51,3 +51,30 @@ class ANNPort(ABC):
     async def get_vector(self, asin: str, *, vector_name: str = "text_dense") -> list[float] | None:
         """One named vector of a product by ASIN; None if ASIN or vector missing."""
         raise NotImplementedError("get_vector is not implemented by this adapter")
+
+    async def get_points(
+        self,
+        asins: list[str],
+        *,
+        with_payload: bool = True,
+        with_vectors: bool = False,
+        vector_names: tuple[str, ...] = ("text_dense", "image", "graph"),
+    ) -> dict[str, tuple[ScoredCandidate, dict[str, list[float]]]]:
+        """Batch lookup returning {asin: (ScoredCandidate, {vector_name: vec})}.
+
+        Default implementation falls back to get_point/get_vector so existing
+        port fakes stay compatible; adapters override this for a single round-trip.
+        """
+        out: dict[str, tuple[ScoredCandidate, dict[str, list[float]]]] = {}
+        for asin in asins:
+            point = await self.get_point(asin)
+            if point is None:
+                continue
+            vecs: dict[str, list[float]] = {}
+            if with_vectors:
+                for vn in vector_names:
+                    v = await self.get_vector(asin, vector_name=vn)
+                    if v is not None:
+                        vecs[vn] = v
+            out[asin] = (point, vecs)
+        return out

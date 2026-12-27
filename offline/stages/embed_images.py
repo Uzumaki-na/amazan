@@ -76,7 +76,7 @@ http = urllib3.PoolManager(
         status_forcelist=(429, 500, 502, 503, 504),
         raise_on_status=False,
     ),
-    timeout=urllib3.Timeout(connect=HEAD_TIMEOUT, read=HEAD_TIMEOUT),
+    timeout=urllib3.Timeout(connect=HEAD_TIMEOUT, read=GET_TIMEOUT),
 )
 
 

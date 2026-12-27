@@ -5,9 +5,9 @@ recommended relative to an anchor product (the UI panel's data source).
 
 Honest data-gap notes (nulls, never invented values):
   - same_brand is always null — the corpus has no brand column (2.5 rescope)
-  - bought_together_frequency is the GRAPH-vector cosine: the GraphSAGE
-    embedding is the system's learned co-purchase signal; true edge counts
-    are not queryable online
+  - graph_similarity is the GRAPH-vector cosine: the GraphSAGE embedding is
+    the system's learned co-purchase signal; empirical edge counts are not
+    queryable online
   - category_match is leaf-level (same/different); hierarchy paths and
     graded adjacency would need the taxonomy tree online (same rescope as
     3.8's "adjacent" narrowing)
@@ -45,16 +45,12 @@ def _payload_price(point: ScoredCandidate) -> float | None:
     return float(value) if isinstance(value, (int, float)) else None
 
 
-async def _axis_cosine(
-    ann: ANNPort, anchor_asin: str, cand_asin: str, vector_name: str
-) -> float | None:
-    """Cosine between two products' named vectors; None if either is missing."""
-    a = await ann.get_vector(anchor_asin, vector_name=vector_name)
-    c = await ann.get_vector(cand_asin, vector_name=vector_name)
+def _cosine(a: list[float] | None, c: list[float] | None) -> float | None:
+    """Cosine between two unit vectors; None if either is missing."""
     if not a or not c:
         return None
     dot = sum(x * y for x, y in zip(a, c, strict=True))
-    return max(0.0, min(1.0, dot))  # cosine of unit vectors; clamp display noise
+    return max(0.0, min(1.0, dot))  # clamp display noise
 
 
 def _summary(
@@ -70,8 +66,8 @@ def _summary(
         else:
             parts.append("Visual similarity unavailable")
     elif axis == SimilarAxis.bought_together:
-        if signals.bought_together_frequency is not None:
-            parts.append(f"Frequently bought together ({signals.bought_together_frequency:.0%})")
+        if signals.graph_similarity is not None:
+            parts.append(f"Graph co-purchase similarity ({signals.graph_similarity:.0%})")
         else:
             parts.append("No co-purchase signal")
     else:
@@ -101,12 +97,22 @@ async def explain(
 ) -> ExplainResponse:
     active_axis = axis or SimilarAxis(cfg.default_axis)
 
-    candidate = await ann.get_point(asin)
-    anchor = await ann.get_point(anchor_asin)
-    if candidate is None:
+    graph_vec_name = AXIS_VECTOR_NAME[SimilarAxis.bought_together]
+    visual_vec_name = AXIS_VECTOR_NAME[SimilarAxis.visual]
+    batch = await ann.get_points(
+        [asin, anchor_asin],
+        with_payload=True,
+        with_vectors=True,
+        vector_names=(graph_vec_name, visual_vec_name),
+    )
+    cand_entry = batch.get(asin)
+    anchor_entry = batch.get(anchor_asin)
+    if cand_entry is None:
         raise HTTPException(status_code=404, detail=f"unknown candidate ASIN {asin!r}")
-    if anchor is None:
+    if anchor_entry is None:
         raise HTTPException(status_code=404, detail=f"unknown anchor ASIN {anchor_asin!r}")
+    candidate, cand_vecs = cand_entry
+    anchor, anchor_vecs = anchor_entry
 
     same_category = candidate.payload.get("category_id") == anchor.payload.get("category_id")
     category_match = CategoryMatch(
@@ -121,27 +127,31 @@ async def explain(
             percent_under=int(round((anchor_price - cand_price) / anchor_price * 100))
         )
 
-    graph_cos = await _axis_cosine(
-        ann, anchor_asin, asin, AXIS_VECTOR_NAME[SimilarAxis.bought_together]
-    )
-    visual_cos = await _axis_cosine(ann, anchor_asin, asin, AXIS_VECTOR_NAME[SimilarAxis.visual])
+    graph_cos = _cosine(anchor_vecs.get(graph_vec_name), cand_vecs.get(graph_vec_name))
+    visual_cos = _cosine(anchor_vecs.get(visual_vec_name), cand_vecs.get(visual_vec_name))
 
+    # Only invoke the text cross-encoder when the active axis is textual.
     rerank_score: float | None = None
-    anchor_title = str(anchor.payload.get("title") or "").strip()
-    cand_title = str(candidate.payload.get("title") or "").strip()
-    if anchor_title and cand_title:
-        reranked = await reranker.rerank(
-            anchor_title,
-            [ScoredCandidate(asin=asin, score=0.0, payload={"asin": asin, "title": cand_title})],
-        )
-        rerank_score = round(reranked[0].score, 4) if reranked else None
+    if active_axis == SimilarAxis.textual:
+        anchor_title = str(anchor.payload.get("title") or "").strip()
+        cand_title = str(candidate.payload.get("title") or "").strip()
+        if anchor_title and cand_title:
+            reranked = await reranker.rerank(
+                anchor_title,
+                [
+                    ScoredCandidate(
+                        asin=asin, score=0.0, payload={"asin": asin, "title": cand_title}
+                    )
+                ],
+            )
+            rerank_score = round(reranked[0].score, 4) if reranked else None
 
     signals = ExplainSignals(
         same_brand=None,  # no brand data in this corpus (documented)
         same_category=same_category,
         price_range=PriceRange(anchor=anchor_price, candidate=cand_price),
         budget_fit=budget_fit,
-        bought_together_frequency=round(graph_cos, 4) if graph_cos is not None else None,
+        graph_similarity=round(graph_cos, 4) if graph_cos is not None else None,
         visual_similarity=round(visual_cos, 4) if visual_cos is not None else None,
         rerank_score=rerank_score,
     )

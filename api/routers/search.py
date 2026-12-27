@@ -7,9 +7,8 @@ Image flow (AC 3.7): image bytes or image_url → CLIP ViT-B/16 encode → ANN
 search image vector → confidence gate → sorted response. Deviation from the
 AC letter, documented: the reranker is a TEXT cross-encoder — an image query
 has no query text to rerank against, so image results stay in ANN cosine
-order. That is also the empirically right call: the 2.7 eval showed the
-relevance reranker DEMOTES similarity-style results (−23% nDCG), and image
-query IS similarity-style retrieval.
+order. That is also empirically supported: Story 2.7 showed the relevance
+reranker demotes complementary/similarity-style results (see eval_report.md).
 
 When both `query` and `image`/`image_url` are provided, text wins (text is
 the primary search mode per UX-DRs).
@@ -25,8 +24,12 @@ reranker belongs on text /search; /similar (3.8) bypasses it.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
+import ipaddress
+import socket
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -43,6 +46,7 @@ router = APIRouter(prefix="/api/v1", tags=["search"])
 SHORTLIST_SIZE = 8  # disambiguation candidates when below the confidence gate
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # AC 3.7: decoded payload cap -> 413
 IMAGE_FETCH_TIMEOUT = 15.0  # AC 3.7: image_url fetch timeout (seconds)
+MAX_IMAGE_REDIRECTS = 5
 
 
 def _ann_filters(req: SearchRequest) -> dict | None:
@@ -129,7 +133,7 @@ def _to_product(c: ScoredCandidate) -> ProductOut:
 def _decode_b64_image(b64: str) -> bytes:
     """base64 -> raw bytes; 400 on invalid base64, 413 over the 10MB cap."""
     try:
-        raw = base64.b64decode(b64, validate=False)
+        raw = base64.b64decode(b64, validate=True)
     except (binascii.Error, ValueError) as exc:
         raise HTTPException(status_code=400, detail=f"invalid base64 image payload: {exc}")
     if len(raw) > MAX_IMAGE_BYTES:
@@ -141,22 +145,98 @@ def _decode_b64_image(b64: str) -> bytes:
     return raw
 
 
-async def _fetch_image_bytes(url: str) -> bytes:
-    """Fetch image_url server-side (AC: 15s timeout); 4xx-size, 400 on failure."""
-    if not url.startswith(("http://", "https://")):
+def _is_disallowed_ip(raw_ip: str) -> bool:
+    """True for loopback, private, link-local, multicast, reserved, or metadata IPs."""
+    ip = ipaddress.ip_address(raw_ip)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+        or not ip.is_global
+    )
+
+
+async def _validate_public_http_url(url: str) -> None:
+    """Ensure url is http(s) and resolves exclusively to public global IPs."""
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
         raise HTTPException(status_code=400, detail="image_url must be an http(s) URL")
+    host = parts.hostname
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+
+    # Fast check for IP literals before invoking DNS
     try:
-        async with httpx.AsyncClient(follow_redirects=True, timeout=IMAGE_FETCH_TIMEOUT) as client:
-            resp = await client.get(url)
-            resp.raise_for_status()
-            content = resp.content
+        if _is_disallowed_ip(host):
+            raise HTTPException(
+                status_code=400,
+                detail="image_url points to a disallowed internal or reserved address",
+            )
+        return
+    except ValueError:
+        pass
+
+    try:
+        infos = await asyncio.to_thread(
+            socket.getaddrinfo, host, port, type=socket.SOCK_STREAM
+        )
+    except OSError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"could not resolve image_url host ({type(exc).__name__}: {exc})",
+        ) from exc
+    if not infos:
+        raise HTTPException(status_code=400, detail="image_url host did not resolve")
+    for info in infos:
+        addr = info[4][0]
+        if _is_disallowed_ip(addr):
+            raise HTTPException(
+                status_code=400,
+                detail="image_url points to a disallowed internal or reserved address",
+            )
+
+
+async def _fetch_image_bytes(url: str) -> bytes:
+    """Fetch image_url safely (SSRF-guarded, per-hop redirect checks, streaming size cap)."""
+    current = url
+    try:
+        async with httpx.AsyncClient(follow_redirects=False, timeout=IMAGE_FETCH_TIMEOUT) as client:
+            for _ in range(MAX_IMAGE_REDIRECTS + 1):
+                await _validate_public_http_url(current)
+                async with client.stream("GET", current) as resp:
+                    if resp.is_redirect:
+                        loc = resp.headers.get("location")
+                        if not loc:
+                            raise HTTPException(
+                                status_code=400, detail="image_url redirect missing Location header"
+                            )
+                        current = urljoin(current, loc)
+                        continue
+                    resp.raise_for_status()
+                    cl_header = resp.headers.get("content-length")
+                    if cl_header and cl_header.isdigit() and int(cl_header) > MAX_IMAGE_BYTES:
+                        raise HTTPException(
+                            status_code=413, detail="fetched image exceeds the 10 MB cap"
+                        )
+                    buf = bytearray()
+                    async for chunk in resp.aiter_bytes():
+                        buf.extend(chunk)
+                        if len(buf) > MAX_IMAGE_BYTES:
+                            raise HTTPException(
+                                status_code=413, detail="fetched image exceeds the 10 MB cap"
+                            )
+                    return bytes(buf)
+            raise HTTPException(status_code=400, detail="image_url exceeded maximum redirects")
+    except HTTPException:
+        raise
     except httpx.HTTPError as exc:
         raise HTTPException(
             status_code=400, detail=f"could not fetch image_url ({type(exc).__name__}: {exc})"
         ) from exc
-    if len(content) > MAX_IMAGE_BYTES:
-        raise HTTPException(status_code=413, detail="fetched image exceeds the 10 MB cap")
-    return content
 
 
 async def _resolve_input(
@@ -208,15 +288,16 @@ async def search(
         if candidates and rerank_query is not None
         else candidates
     )
-    ranked = _sort_candidates(ranked, req.sort)
+    best_match = ranked[0] if ranked else None
+    display_ranked = _sort_candidates(ranked, req.sort)
 
     confidence = max(0.0, min(1.0, candidates[0].score)) if candidates else 0.0
-    products = [_to_product(c) for c in ranked]
-
-    if candidates and confidence >= cfg.confidence_threshold:
-        found, similar = products[0], products[1:]
+    if candidates and confidence >= cfg.confidence_threshold and best_match is not None:
+        found = _to_product(best_match)
+        similar = [_to_product(c) for c in display_ranked if c.asin != best_match.asin]
         shortlist: list[ProductOut] = []
     else:
+        products = [_to_product(c) for c in display_ranked]
         found, shortlist, similar = None, products[:SHORTLIST_SIZE], products
 
     return SearchResponse(

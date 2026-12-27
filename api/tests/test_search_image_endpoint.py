@@ -116,3 +116,136 @@ def test_image_url_bad_scheme_400(api) -> None:
 
 def test_no_input_rejected_422(api) -> None:
     assert api.post("/api/v1/search", json={}).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "blocked_url",
+    [
+        "http://127.0.0.1:8080/secret.png",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://10.0.0.1/internal.png",
+        "http://192.168.1.1/router.png",
+        "http://[::1]/secret.png",
+        "http://[::ffff:127.0.0.1]/secret.png",
+    ],
+)
+def test_ssrf_blocks_private_and_metadata_ips(blocked_url: str) -> None:
+    import asyncio
+
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(search_mod._fetch_image_bytes(blocked_url))
+    assert exc_info.value.status_code == 400
+    assert "disallowed" in exc_info.value.detail
+
+
+def test_ssrf_blocks_redirect_to_internal_ip(monkeypatch) -> None:
+    import asyncio
+
+    import httpx
+    from fastapi import HTTPException
+
+    class _FakeStreamResp:
+        def __init__(self, status: int, headers: dict[str, str], chunks: list[bytes]):
+            self.status_code = status
+            self.headers = headers
+            self.is_redirect = 300 <= status < 400
+            self._chunks = chunks
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        def raise_for_status(self) -> None:
+            if self.status_code >= 400:
+                raise httpx.HTTPStatusError(
+                    "err", request=None, response=None  # type: ignore[arg-type]
+                )
+
+        async def aiter_bytes(self):
+            for c in self._chunks:
+                yield c
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs):
+            assert kwargs.get("follow_redirects") is False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        def stream(self, method: str, url: str):
+            return _FakeStreamResp(
+                302, {"location": "http://169.254.169.254/latest/meta-data/"}, []
+            )
+
+    monkeypatch.setattr(search_mod.httpx, "AsyncClient", _FakeClient)
+    monkeypatch.setattr(
+        search_mod.socket, "getaddrinfo", lambda *a, **k: [(0, 0, 0, "", ("93.184.216.34", 80))]
+    )
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(search_mod._fetch_image_bytes("https://example.com/start.png"))
+    assert exc_info.value.status_code == 400
+    assert "disallowed" in exc_info.value.detail
+
+
+def test_fetch_image_bytes_streams_and_aborts_oversized(monkeypatch) -> None:
+    import asyncio
+
+    from fastapi import HTTPException
+
+    emitted = {"chunks": 0}
+
+    class _BigStreamResp:
+        status_code = 200
+        headers: dict[str, str] = {}  # no content-length header
+        is_redirect = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        def raise_for_status(self) -> None:
+            pass
+
+        async def aiter_bytes(self):
+            chunk = b"X" * (2 * 1024 * 1024)
+            for _ in range(10):  # 20 MB total
+                emitted["chunks"] += 1
+                yield chunk
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        def stream(self, method: str, url: str):
+            return _BigStreamResp()
+
+    monkeypatch.setattr(search_mod.httpx, "AsyncClient", _FakeClient)
+    monkeypatch.setattr(
+        search_mod.socket, "getaddrinfo", lambda *a, **k: [(0, 0, 0, "", ("93.184.216.34", 80))]
+    )
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(search_mod._fetch_image_bytes("https://example.com/huge.png"))
+    assert exc_info.value.status_code == 413
+    # Aborted on the 6th 2MB chunk (12MB > 10MB), NOT after consuming all 20MB
+    assert emitted["chunks"] == 6
+
+
+def test_invalid_base64_junk_chars_rejected_400(api) -> None:
+    resp = api.post("/api/v1/search", json={"image": "!@#$" + _b64(b"valid")})
+    assert resp.status_code == 400
+    assert "base64" in resp.json()["detail"]
