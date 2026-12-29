@@ -122,7 +122,14 @@ def test_adaptive_evaluation_uses_locked_validation_policy_and_fresh_queries():
     report = read("adaptive")
     policy = read("partner-policy")
     assert report["split"] == "test" and policy["split"] == "validation"
+    import hashlib
+
+    raw = (ROOT / "partner-policy.json").read_bytes()
+    assert b"\r" not in raw
     assert report["policy_sha256"] == checksum(ROOT / "partner-policy.json")
+    if "original_crlf_sha256" in report:
+        original = raw.replace(b"\n", b"\r\n")
+        assert hashlib.sha256(original).hexdigest() == report["original_crlf_sha256"]
     assert policy["model_sha256"] == report["model_sha256"] == checksum(ROOT / "listwise.json")
 
     def sample_path(name):

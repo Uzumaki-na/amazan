@@ -260,7 +260,7 @@ def run(split, device=DEVICE):
         result["policy_sha256"] = checksum(POLICY)
         print(result["results"], result["ndcg_delta"], flush=True)
     tmp = dest.with_suffix(".tmp")
-    tmp.write_text(json.dumps(result, allow_nan=False, indent=2) + chr(10))
+    tmp.write_bytes((json.dumps(result, allow_nan=False, indent=2) + chr(10)).encode("utf8"))
     tmp.replace(dest)
 
 
