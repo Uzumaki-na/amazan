@@ -9,8 +9,8 @@ The 226 products with null image embeddings (Story 2.4 dead_images.log) are
 upserted with PARTIAL named vectors (text_dense + graph only); verified live
 that Qdrant returns them on text/graph search and NOT on image search.
 
-Idempotent: (re)creates the collection on every run (drop + create), so a
-crashed prior run is never silently appended to. Writes index-build.stats.json
+Build into a new collection. Set AMAZAN_BUILD_COLLECTION for repeatable release names.
+Existing collections are never dropped or appended to. Writes index-build.stats.json
 as the DVC marker out (the real collection lives in Qdrant).
 
 Environment (loaded from core/config/.env):
@@ -49,6 +49,8 @@ from qdrant_client.models import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 ENV_PATH = ROOT / "core" / "config" / ".env"
 SHARED_YAML = ROOT / "core" / "config" / "shared.yaml"
 
@@ -62,7 +64,7 @@ ENRICHED_PARQUET = DATA / "features" / "enriched.parquet"
 TAXONOMY_PARQUET = DATA / "taxonomy" / "category_labels.parquet"
 STATS_OUT = DATA / "embeddings" / "index-build.stats.json"
 
-COLLECTION = "amazan-products"
+COLLECTION = os.getenv("AMAZAN_BUILD_COLLECTION", "amazan-products")
 QDRANT_URL = os.environ.get("QDRANT_URL", "http://localhost:6333")
 
 BATCH = 512  # qdrant upsert batch; 512 fits comfortably under gRPC msg cap.
@@ -103,7 +105,14 @@ def _load_payload() -> pl.DataFrame:
         ]
     )
     tax = pl.scan_parquet(TAXONOMY_PARQUET).select(["category_id", "category_name"])
-    return enriched.join(tax, on="category_id", how="left").collect()
+    from offline.stages.neighbors import graph_spaces
+
+    spaces = graph_spaces(pl.read_parquet(DATA / "graph/bought-together-edges.parquet"))
+    return (
+        enriched.join(tax, on="category_id", how="left", maintain_order="left")
+        .join(spaces.lazy(), on="asin", how="left", maintain_order="left")
+        .collect()
+    )
 
 
 def _retry(fn, what: str, attempts: int = 5, settle: float = 3.0) -> None:
@@ -133,13 +142,7 @@ def _create_collection(client: QdrantClient, cfg: dict) -> None:
     h = cfg["qdrant"]["hnsw"]
     opt = cfg["qdrant"]["optimizer"]
     if client.collection_exists(COLLECTION):
-        print(f"  dropping existing collection '{COLLECTION}' (idempotent recreate)")
-        _retry(lambda: client.delete_collection(COLLECTION), "delete_collection")
-        # let consensus settle before create; a fast re-run after a drop while the
-        # optimizer is busy triggers a 'Waiting for consensus operation commit' 500.
-        import time as _t
-
-        _t.sleep(3)
+        raise ValueError(f"Collection {COLLECTION!r} exists. Set a fresh AMAZAN_BUILD_COLLECTION.")
     vectors = {
         name: VectorParams(
             size=v["dims"],
@@ -167,11 +170,11 @@ def _create_collection(client: QdrantClient, cfg: dict) -> None:
         "create_collection",
     )
     # payload field indexes for filter queries (AD-4 payload schema)
-    kw = {"asin", "category_id", "category_name"}
+    kw = {"graph_space", "asin", "category_id", "category_name"}
     bo = {"isBestSeller"}
     fl = {"price_normalized", "stars"}
     indexed_fields = list(
-        dict.fromkeys(cfg["qdrant"]["payload_fields"] + ["asin", "category_name"])
+        dict.fromkeys(cfg["qdrant"]["payload_fields"] + ["asin", "category_name", "graph_space"])
     )
     for field in indexed_fields:
         schema = (
@@ -196,6 +199,8 @@ def _graph_permutation() -> np.ndarray:
     en = pl.read_parquet(ENRICHED_PARQUET, columns=["asin"])["asin"].to_list()
     gr = pl.read_parquet(GRAPH_PARQUET, columns=["asin"])["asin"].to_list()
     gidx = {a: i for i, a in enumerate(gr)}
+    if len(gidx) != len(gr) or len(gr) != len(en):
+        raise ValueError("Duplicate or incomplete graph vectors")
     del gr
     return np.fromiter((gidx[a] for a in en), dtype=np.int64, count=len(en))
 
@@ -210,18 +215,21 @@ def _load_graph_array(perm: np.ndarray) -> np.ndarray:
     return out[perm]
 
 
+def _validate_alignment(ids):
+    if ids.null_count() or ids.n_unique() != len(ids):
+        raise ValueError("Invalid catalog IDs")
+    for path in (ENRICHED_PARQUET, TEXT_PARQUET, IMAGE_PARQUET):
+        if not pl.read_parquet(path, columns=["asin"])["asin"].equals(ids):
+            raise ValueError(f"Misaligned product IDs in {path.name}")
+
+
 def _row_group_iter():
-    """Yield (text_vecs, image_vecs, nrows) per parquet row-group.
-    Reads text+image row-group-by-row-group (16 groups of ~84.7K rows) so peak
-    memory is one row-group (~600MB) not the full 4GB materialization that
-    polars .collect(engine='streaming') still performs. Row-groups are
-    row-aligned with enriched.parquet (same partitioning, same ASIN order).
-    """
-    tf = pq.ParquetFile(TEXT_PARQUET)
-    nf = pq.ParquetFile(IMAGE_PARQUET)
-    for rg in range(tf.num_row_groups):
-        t_tbl = tf.read_row_group(rg, columns=["embedding"])
-        i_tbl = nf.read_row_group(rg, columns=["embedding"])
+    """Decode bounded batches independently of the Parquet row group size."""
+
+    def batches(path):
+        return pq.ParquetFile(path).iter_batches(batch_size=BATCH, columns=["embedding"])
+
+    for t_tbl, i_tbl in zip(batches(TEXT_PARQUET), batches(IMAGE_PARQUET), strict=True):
         t_blobs = t_tbl.column("embedding").to_pylist()
         i_blobs = i_tbl.column("embedding").to_pylist()
         t_vecs = [None if b is None else np.frombuffer(b, dtype=np.float16) for b in t_blobs]
@@ -237,6 +245,7 @@ def main() -> int:
         print(f"  WARN: payload rows {payload.height:,} != text rows {n_total:,}")
         return 3
 
+    _validate_alignment(payload["asin"])
     # graph.parquet row order != enriched (GNN embed wrote by-category). Reorder
     # once into one contiguous (n, 64) fp16 array = 174MB, the only array held.
     # text (1024-d) + image (512-d) are STREAMED as 512-row morsels, never whole.
@@ -247,14 +256,14 @@ def main() -> int:
 
     cfg = _shared_yaml()
     client = QdrantClient(
-    url=QDRANT_URL,
-    grpc_port=6334,
-    prefer_grpc=True,
-    timeout=120,
+        url=QDRANT_URL,
+        grpc_port=6334,
+        prefer_grpc=True,
+        timeout=120,
     )
     n_partial_image = 0
     try:
-        print(f"  creating collection '{COLLECTION}' (idempotent recreate)")
+        print(f"  creating collection '{COLLECTION}'")
         _create_collection(client, cfg)
 
         # stream row-group-by-row-group (16 groups of ~84.7K) from text+image,
@@ -293,6 +302,7 @@ def main() -> int:
                             "asin": pay["asin"][gi],
                             "title": pay["title"][gi],
                             "imgUrl": pay["imgUrl"][gi],
+                            "graph_space": pay["graph_space"][gi],
                             "category_id": pay["category_id"][gi],
                             "category_name": pay["category_name"][gi],
                             "price_normalized": pay["price_normalized"][gi],
@@ -307,7 +317,7 @@ def main() -> int:
                 collection_name=COLLECTION,
                 points=points,
                 batch_size=BATCH,
-                parallel=4,
+                parallel=1,
                 max_retries=3,
                 wait=True,
             )
@@ -318,6 +328,7 @@ def main() -> int:
             print(f"    {upserted:,}/{n_total:,} ({rate:.0f} pts/sec, ETA {eta / 60:.1f} min)")
             del points, t_vecs, i_vecs, g_slice
             offset += n_rg
+        upload_seconds = time.time() - t0
         # re-enable HNSW indexing (was disabled during bulk upload) and wait
         # until the background optimizer actually completes and reports green.
         print("  re-enabling HNSW index build (post-upload) and waiting for green...")
@@ -337,7 +348,7 @@ def main() -> int:
             info = client.get_collection(COLLECTION)
             col_status = str(info.status).split(".")[-1].lower()
             indexed_vectors = int(info.indexed_vectors_count or 0)
-            if col_status == "green" and indexed_vectors > 0:
+            if col_status == "green" and indexed_vectors >= 0.99 * (3 * n_total - n_partial_image):
                 print(
                     f"  HNSW index GREEN: {indexed_vectors:,} indexed vectors "
                     f"across {info.segments_count} segments"
@@ -362,6 +373,8 @@ def main() -> int:
 
     # final count + stats
     final_count = client.count(COLLECTION, exact=True).count
+    if final_count != n_total:
+        raise RuntimeError(f"Incomplete build: expected {n_total}, got {final_count}")
     # estimate raw vector bytes from configured dtype (fp16=2B, fp32=4B)
     vec_bytes = sum(
         v["dims"] * (2 if v.get("dtype") == "fp16" else 4)
@@ -378,6 +391,8 @@ def main() -> int:
         "image_coverage": n_total - n_partial_image,
         "graph_coverage": n_total,
         "partial_image_omitted": n_partial_image,
+        "upload_seconds": round(upload_seconds, 1),
+        "upload_throughput_pts_sec": round(final_count / upload_seconds, 1),
         "wall_seconds": round(wall, 1),
         "throughput_pts_sec": round(final_count / wall, 1),
         "vector_storage_dtype": "fp16",
@@ -386,7 +401,8 @@ def main() -> int:
         "optimizer": cfg["qdrant"]["optimizer"],
         "payload_fields": list(
             dict.fromkeys(
-                cfg["qdrant"]["payload_fields"] + ["asin", "category_name", "title", "imgUrl"]
+                cfg["qdrant"]["payload_fields"]
+                + ["asin", "category_name", "graph_space", "title", "imgUrl"]
             )
         ),
     }

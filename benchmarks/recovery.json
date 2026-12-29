@@ -1,0 +1,18 @@
+{
+  "points": 1356431,
+  "coverage": {
+    "text_dense": 1356431,
+    "image": 1356205,
+    "graph": 1356431
+  },
+  "indexed_vectors": 4069067,
+  "collection": "amazan-drill-20261230",
+  "sampled_products": 483,
+  "omitted_images_checked": 226,
+  "stats_sha256": "b8ec3fc44b8639b833d392ca47b2c2005619b9f0338f508703ed3029507e7b63",
+  "stats_dvc_md5": "be6d2147e7aa92262a6205e278e02870",
+  "snapshot_sha256": "93a0ac22e9a576fad736ae665062d60391aab3943c883d2c83bde81305c29846",
+  "snapshot_bytes": 6223697920,
+  "source": "amazan-products-20261230",
+  "live_alias_unchanged": true
+}

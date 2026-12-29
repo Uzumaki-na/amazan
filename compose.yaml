@@ -1,0 +1,14 @@
+services:
+  demo:
+    build:
+      context: .
+      dockerfile: deploy/demo/Dockerfile
+    ports:
+      - "127.0.0.1:${AMAZAN_DEMO_PORT:-8000}:8000"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m

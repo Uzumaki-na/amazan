@@ -51,7 +51,7 @@ if str(ROOT) not in sys.path:
 from core.adapters.model_files import local_transformers_model  # noqa: E402
 
 DATA = ROOT / "Data(amazan)"
-EDGES_PATH = DATA / "graph" / "bought-together-edges.parquet"
+EDGES_PATH = DATA / "graph" / "edges-v2.parquet"
 ENRICHED_PATH = DATA / "features" / "enriched.parquet"
 TEXT_PATH = DATA / "embeddings" / "text.parquet"
 GRAPH_PATH = DATA / "embeddings" / "graph_train_only.parquet"
@@ -65,6 +65,7 @@ def _resolve_reranker_path() -> str:
     """Resolve reranker from local staging dir / HF cache without hitting the Hub."""
     model_dir = Path(os.environ.get("SERVING_MODEL_DIR", str(DATA / "models" / "serving")))
     return local_transformers_model(model_dir, RERANKER_NAME)
+
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 TOP_K = 10
@@ -187,12 +188,14 @@ def evaluate_tfidf(
     asin_to_idx = {a: i for i, a in enumerate(all_asins)}
     vectorizer = TfidfVectorizer(max_features=25000, stop_words="english", dtype=np.float32)
     tfidf_matrix = vectorizer.fit_transform(asin_to_title[a] for a in all_asins)
-    query_tfidf = vectorizer.transform(asin_to_title[q] for q in sampled_queries)
+    query_tfidf = tfidf_matrix[[asin_to_idx[q] for q in sampled_queries]]
+    inverted = tfidf_matrix.T.tocsr()
+    del tfidf_matrix
 
     run_dict: dict[str, dict[str, float]] = {}
     batch_size = 64
     for i in range(0, len(sampled_queries), batch_size):
-        scores = (query_tfidf[i : i + batch_size] @ tfidf_matrix.T).toarray()  # (B, N)
+        scores = (query_tfidf[i : i + batch_size] @ inverted).toarray()  # (B, N)
         for b in range(scores.shape[0]):
             q_asin = sampled_queries[i + b]
             scores[b, asin_to_idx[q_asin]] = -1.0  # exclude self
@@ -283,21 +286,25 @@ def _score_pairs_with_reranker(
     """Score query-candidate title pairs with the cross-encoder."""
     if RERANKER_BACKEND == "onnx":
         return _score_pairs_onnx(pairs, batch_size=batch_size)
-    all_scores: list[float] = []
+    if not pairs:
+        return []
+    # Sort by true token count. Restoring the permutation preserves the policy's tie order.
+    encoded = tokenizer(pairs, padding=False, truncation=True, max_length=256)
+    order = sorted(range(len(pairs)), key=lambda i: len(encoded["input_ids"][i]))
+    scores = np.empty(len(order), dtype=np.float32)
     with torch.inference_mode():
-        for i in range(0, len(pairs), batch_size):
-            chunk = pairs[i : i + batch_size]
-            inputs = tokenizer(
-                chunk,
+        for start in range(0, len(order), batch_size):
+            rows = order[start : start + batch_size]
+            inputs = tokenizer.pad(
+                {key: [values[i] for i in rows] for key, values in encoded.items()},
                 padding=True,
-                truncation=True,
-                max_length=256,
                 return_tensors="pt",
             ).to(DEVICE)
-            out = model(**inputs, return_dict=True)
-            logits = out.logits.view(-1).float().cpu().tolist()
-            all_scores.extend(logits if isinstance(logits, list) else [logits])
-    return all_scores
+            logits = model(**inputs, return_dict=True).logits.view(-1)
+            if logits.numel() != len(rows):
+                raise ValueError("Unexpected number of reranker scores")
+            scores[rows] = logits.float().cpu().numpy()
+    return scores.tolist()
 
 
 def _rerank_top_candidates(
@@ -307,16 +314,36 @@ def _rerank_top_candidates(
     tokenizer: AutoTokenizer,
     reranker_model: AutoModelForSequenceClassification,
 ) -> dict[str, dict[str, float]]:
-    """Re-rank each query's top-K candidates by cross-encoder score."""
-    run_dict: dict[str, dict[str, float]] = {}
-    for q_asin in sampled_queries:
-        q_title = asin_to_title.get(q_asin, "")
-        cand_asins = [c[0] for c in top_candidates[q_asin]]
-        pairs = [[q_title, asin_to_title.get(ca, "")] for ca in cand_asins]
-        scores = _score_pairs_with_reranker(pairs, tokenizer, reranker_model)
-        ranked = sorted(zip(cand_asins, scores), key=lambda x: x[1], reverse=True)
-        run_dict[q_asin] = {a: float(s) for a, s in ranked}
-    return run_dict
+    return _rerank_pools(
+        sampled_queries, [top_candidates], asin_to_title, tokenizer, reranker_model
+    )[0]
+
+
+def _rerank_pools(queries, pools, titles, tokenizer, model):
+    """Share title-pair inference across policies. Retain each pool's original tie order."""
+    outputs = [{} for _ in pools]
+    total = unique = 0
+    for start in range(0, len(queries), 128):
+        batch = queries[start : start + 128]
+
+        def pair(q, a):
+            return titles.get(q, ""), titles.get(a, "")
+
+        pairs = {pair(q, a) for q in batch for pool in pools for a, _ in pool[q]}
+        ordered = sorted(pairs, key=lambda p: (len(p[0]) + len(p[1]), p))
+        logits = _score_pairs_with_reranker([list(p) for p in ordered], tokenizer, model)
+        if not np.isfinite(logits).all():
+            raise ValueError("Invalid reranker output")
+        scores = dict(zip(ordered, logits, strict=True))
+        unique += len(scores)
+        print(f"Reranked {start + len(batch)}/{len(queries)} queries; {unique:,} pairs", flush=True)
+        for pool, output in zip(pools, outputs, strict=True):
+            for q in batch:
+                total += len(pool[q])
+                ranked = [(a, float(scores[pair(q, a)])) for a, _ in pool[q]]
+                output[q] = dict(sorted(ranked, key=lambda x: x[1], reverse=True))
+    print(f"Scored {unique:,} distinct pairs for {total:,} candidates")
+    return outputs
 
 
 def evaluate_dense_gnn(
@@ -326,11 +353,11 @@ def evaluate_dense_gnn(
     graph_embeddings: torch.Tensor,
     candidate_k: int,
     *,
-    train_nodes: set[str] | None = None,
+    spaces: dict[str, str],
 ) -> tuple[dict[str, dict[str, float]], dict[str, list[tuple[str, float]]]]:
     """Stage 4: Dense + GraphSAGE Fusion (no reranker).
 
-    When ``train_nodes`` is provided, cold-start queries absent from the train
+    Cold-start queries absent from the train
     graph fall back to pure dense text similarity (alpha=0.0) instead of being
     degraded by an isolated GNN root-transform vector.
     """
@@ -341,12 +368,12 @@ def evaluate_dense_gnn(
     q_indices = torch.tensor(
         [asin_to_idx[q] for q in sampled_queries], dtype=torch.long, device=DEVICE
     )
-    alpha_default = 0.35
+    from core.recommendations import GRAPH_WEIGHT
+
+    alpha_default = GRAPH_WEIGHT
+    group = torch.tensor([int(spaces.get(a, -1)) for a in all_asins], device=DEVICE)
     alphas = torch.tensor(
-        [
-            alpha_default if (train_nodes is None or q in train_nodes) else 0.0
-            for q in sampled_queries
-        ],
+        [alpha_default if q in spaces else 0.0 for q in sampled_queries],
         dtype=text_embeddings.dtype,
         device=DEVICE,
     )
@@ -360,6 +387,7 @@ def evaluate_dense_gnn(
             batch_alpha = alphas[start : start + batch_size, None]
             sim_text = text_embeddings[batch_idx] @ text_embeddings.T
             sim_graph = graph_embeddings[batch_idx] @ graph_embeddings.T
+            sim_graph.masked_fill_(group[batch_idx, None] != group[None, :], 0.0)
             sim_fused = (1.0 - batch_alpha) * sim_text + batch_alpha * sim_graph
             del sim_text, sim_graph
             for q_asin, cands in _topk_from_sims(
@@ -383,8 +411,13 @@ def evaluate_dense_gnn_rerank(
     candidate_k: int,
 ) -> dict[str, dict[str, float]]:
     """Stage 5: Dense + GraphSAGE Fusion + BGE-Reranker-v2-M3."""
+    from offline.stages.neighbors import graph_spaces
+
+    spaces = dict(
+        graph_spaces(pl.read_parquet(EDGES_PATH).filter(pl.col("split") == "train")).iter_rows()
+    )
     _, top_candidates = evaluate_dense_gnn(
-        sampled_queries, all_asins, text_embeddings, graph_embeddings, candidate_k
+        sampled_queries, all_asins, text_embeddings, graph_embeddings, candidate_k, spaces=spaces
     )
     print("\n[Stage 5/5] Reranking Dense + GNN candidates...", flush=True)
     t0 = time.time()
@@ -409,7 +442,10 @@ def _evaluate_graph_heuristics(
         adj[a].add(b)
         adj[b].add(a)
 
-    fallback_doc = all_asins[0]
+    # ranx requires a nonempty run. This sentinel can never earn relevance.
+    fallback_doc = "__no_prediction__"
+    if fallback_doc in all_asins:
+        raise ValueError("Reserved no-prediction token in corpus")
     run_cn: dict[str, dict[str, float]] = {}
     run_aa: dict[str, dict[str, float]] = {}
     for q in sampled_queries:
@@ -557,6 +593,9 @@ def main() -> int:
     run_cn_dict, run_aa_dict, train_nodes = _evaluate_graph_heuristics(
         sampled_queries, all_asins, train_edges, top_k=TOP_K
     )
+    from offline.stages.neighbors import graph_spaces
+
+    spaces = dict(graph_spaces(train_edges).iter_rows())
     del train_edges
     gc.collect()
 
@@ -581,14 +620,17 @@ def main() -> int:
         text_embeddings,
         graph_embeddings,
         candidate_k,
-        train_nodes=train_nodes,
+        spaces=spaces,
     )
     del text_embeddings, graph_embeddings
     gc.collect()
     if DEVICE.type == "cuda":
         torch.cuda.empty_cache()
 
+    from core.config.stage_models import verify_reranker
+
     reranker_path = _resolve_reranker_path()
+    verify_reranker(Path(reranker_path), RERANKER_NAME)
     print(f"Loading {RERANKER_NAME} cross-encoder from {reranker_path}...", flush=True)
     tokenizer = AutoTokenizer.from_pretrained(reranker_path)
     reranker_model = AutoModelForSequenceClassification.from_pretrained(reranker_path)
@@ -596,19 +638,12 @@ def main() -> int:
         reranker_model = reranker_model.half()
     reranker_model = reranker_model.to(DEVICE).eval()
 
-    print("\n[Stage 3/5] Running Dense + Cross-Encoder Reranking...")
-    print("  (BGE-Reranker-v2-M3)", flush=True)
+    print("Reranking dense and fused pools together", flush=True)
     t_rerank = time.time()
-    run_rerank_dict = _rerank_top_candidates(
-        sampled_queries, top_candidates, asin_to_title, tokenizer, reranker_model
+    run_rerank_dict, run_gnn_rerank_dict = _rerank_pools(
+        sampled_queries, [top_candidates, gnn_candidates], asin_to_title, tokenizer, reranker_model
     )
-    print(f"Dense + Rerank complete in {time.time() - t_rerank:.1f}s")
-    print("\n[Stage 5/5] Running Dense + GNN + Cross-Encoder Reranking...")
-    t_gnn_rerank = time.time()
-    run_gnn_rerank_dict = _rerank_top_candidates(
-        sampled_queries, gnn_candidates, asin_to_title, tokenizer, reranker_model
-    )
-    print(f"Dense + GNN + Rerank complete in {time.time() - t_gnn_rerank:.1f}s")
+    print(f"Joint rerank complete in {time.time() - t_rerank:.1f}s")
 
     # Calculate metrics with ranx
     metrics = ["ndcg@10", "recall@10", "mrr@10"]

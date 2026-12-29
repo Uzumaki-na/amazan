@@ -1,0 +1,68 @@
+name: Backend checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --python 3.12 --only-group test
+      - run: uv run --no-sync ruff check api core offline
+      - run: uv run --no-sync python -m pytest -q
+        env:
+          HF_HUB_OFFLINE: "1"
+          AMAZAN_NEIGHBORS: ""
+  release:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [cpu, demo]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: python scripts/release.py backend.zip
+      - run: unzip -q backend.zip -d clean
+      - working-directory: clean
+        env:
+          HF_HUB_OFFLINE: "1"
+          AMAZAN_NEIGHBORS: ""
+        run: |
+          uv sync --locked --python 3.12 --only-group test
+          uv run --no-sync python -m pytest -q
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-${{ github.sha }}
+          path: backend.zip
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build --wait --wait-timeout 90
+      - name: Exercise the packaged demo
+        run: |
+          python - <<'PY'
+          import json
+          from urllib.request import Request, urlopen
+
+          root = "http://127.0.0.1:8000"
+          with urlopen(root + "/demo", timeout=10) as response:
+              examples = json.load(response)["examples"]
+          with urlopen(root + "/showcase", timeout=10) as response:
+              meta = json.load(response)
+          assert meta["anchors"] >= 500
+          with urlopen(root + meta["example"], timeout=10) as response:
+              sample = json.load(response)
+          assert sample["precomputed"] and len(sample["ranked"]) == 10
+          assert examples
+          for case in examples:
+              body = json.dumps(case["body"]).encode() if "body" in case else None
+              request = Request(root + case["path"], body, {"Content-Type": "application/json"},
+                                method=case["method"])
+              with urlopen(request, timeout=10) as response:
+                  assert response.status == 200 and json.load(response)
+          PY
+      - if: always()
+        run: docker compose down

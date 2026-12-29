@@ -19,9 +19,9 @@ Design (measured 2026-08-02; deviations from the AC recorded here):
   The two taxonomies DISAGREE on ~15% of edge endpoints (measured), so connected
   products are assigned by edge and only edge-less ones by taxonomy.
 - Training: link prediction (BCE + in-batch negatives) on the 80% train split.
-  Validation recall@10 ranks every test edge against ALL nodes using embeddings
-  from the TRAIN graph only — full-graph embeddings would leak the test edge.
-- Inference embeds from the FULL graph (train+test) — there is no held-out set
+  Validation recall@10 ranks every validation edge against ALL nodes using embeddings
+  from the TRAIN graph only — full-graph embeddings would leak the validation edge.
+- Inference embeds from the FULL graph (train+validation+test) — there is no held-out set
   in production.
 
 Outputs:
@@ -46,7 +46,7 @@ import torch.nn.functional as F
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "Data(amazan)"
-EDGES = DATA / "graph" / "bought-together-edges.parquet"
+EDGES = DATA / "graph" / "edges-v2.parquet"
 TAXONOMY = DATA / "taxonomy" / "category_labels.parquet"
 ENRICHED = DATA / "features" / "enriched.parquet"
 TEXT = DATA / "embeddings" / "text.parquet"
@@ -176,14 +176,18 @@ def build_graph(
     text_df: pl.DataFrame,
     device: torch.device,
 ) -> tuple[list[str], torch.Tensor, torch.Tensor, torch.Tensor]:
-    """(asins, x, train_edge_index, test_edge_index) for one category.
+    """(asins, x, train_edge_index, validation_edge_index) for one category.
 
     Nodes = the category's partition slice (connected + edge-less), sorted by
     asin for determinism. x is fp16 text features (cast to fp32 by the caller).
     """
     node_df = products.filter(pl.col("cat") == cat).sort("asin").join(text_df, on="asin")
     asins = node_df["asin"].to_list()
-    feats = np.stack([np.frombuffer(b, dtype=np.float16) for b in node_df["embedding"].to_list()])
+    feats = (
+        np.frombuffer(b"".join(node_df["embedding"].to_list()), dtype=np.float16)
+        .reshape(len(asins), INPUT_DIM)
+        .copy()
+    )
     x = torch.from_numpy(np.ascontiguousarray(feats)).to(device)
 
     idx = {a: i for i, a in enumerate(asins)}
@@ -195,8 +199,8 @@ def build_graph(
         return torch.tensor([a, b], dtype=torch.long, device=device)
 
     train = edge_tensor(sub.filter(pl.col("split") == "train"))
-    test = edge_tensor(sub.filter(pl.col("split") == "test"))
-    return asins, x, train, test
+    validation = edge_tensor(sub.filter(pl.col("split") == "validation"))
+    return asins, x, train, validation
 
 
 def _symmetrize(edge_index: torch.Tensor) -> torch.Tensor:
@@ -207,30 +211,32 @@ def _symmetrize(edge_index: torch.Tensor) -> torch.Tensor:
     return torch.cat([edge_index, rev], dim=1)
 
 
-def recall_at_k(emb: torch.Tensor, test: torch.Tensor, k: int = RECALL_K) -> float | None:
+def recall_at_k(emb: torch.Tensor, validation: torch.Tensor, k: int = RECALL_K) -> float | None:
     """Symmetric full-ranking recall@k: evaluates both a -> b and b -> a.
 
     Embeddings come strictly from the TRAIN graph (undirected).
     """
-    if test.shape[1] == 0:
+    if validation.shape[1] == 0:
         return None
-    sym = _symmetrize(test)
-    q_idx = sym[0]
-    t_idx = sym[1]
-    emb_h = emb.half()  # (N, 64) fp16 for the similarity matmul
-    hits = 0
-    with torch.no_grad():
-        for start in range(0, q_idx.numel(), RECALL_CHUNK):
-            q = emb_h[q_idx[start : start + RECALL_CHUNK]]  # (C, 64)
-            sim = q @ emb_h.T  # (C, N)
-            sim = sim.scatter_(
-                1,
-                q_idx[start : start + RECALL_CHUNK, None],
-                torch.full_like(sim, -1e4, dtype=sim.dtype),
-            )
-            topk = sim.topk(k, dim=1).indices
-            hits += (topk == t_idx[start : start + RECALL_CHUNK, None]).any(1).sum().item()
-    return hits / q_idx.numel()
+    sym = _symmetrize(validation)
+    # Rank each unique endpoint once. Weight hits by directed edges, as before.
+    queries, inverse = torch.unique(sym[0], return_inverse=True)
+    x = emb.half() if emb.is_cuda else emb.float()
+    k = min(k, len(x) - 1)
+    if k <= 0:
+        return 0.0
+    top = torch.empty((len(queries), k), device=x.device, dtype=torch.long)
+    # Bound temporary score storage independently of category size.
+    chunk = max(1, min(RECALL_CHUNK, (256 << 20) // (len(x) * x.element_size())))
+    with torch.inference_mode():
+        for start in range(0, len(queries), chunk):
+            ids = queries[start : start + chunk]
+            sim = x[ids] @ x.T
+            sim.scatter_(1, ids[:, None], -torch.inf)
+            top[start : start + len(ids)] = sim.topk(k, dim=1).indices
+            del sim
+        hits = (top[inverse] == sym[1, :, None]).any(1).sum()
+    return hits.item() / sym.shape[1]
 
 
 def train_category(
@@ -245,7 +251,7 @@ def train_category(
     CPU-sampled mini-batch run on RTX Tensor Cores.
     """
     torch.manual_seed(SEED)
-    asins, x, train, test = build_graph(cat, products, edge_meta, text_df, DEVICE)
+    asins, x, train, validation = build_graph(cat, products, edge_meta, text_df, DEVICE)
     train_sym = _symmetrize(train)
     amp_dtype = torch.bfloat16 if USE_BF16 else torch.float32
     x_input = x.to(amp_dtype) if USE_BF16 else x.float()
@@ -253,7 +259,7 @@ def train_category(
 
     n_edges = int(train.shape[1])
     if n_edges < 2:
-        folds = [(train_sym, train)]
+        folds = [(train_sym[:, :0], train)]
     else:
         g = torch.Generator(device="cpu").manual_seed(SEED)
         perm = torch.randperm(n_edges, generator=g).to(DEVICE)
@@ -267,14 +273,14 @@ def train_category(
     opt = torch.optim.Adam(model.parameters(), lr=LR, fused=(DEVICE.type == "cuda"))
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=EPOCHS, eta_min=LR * 0.05)
 
-    # Also build symmetric test edges once; track best checkpoint by val recall@10
+    # Evaluate only after the fixed training schedule.
     if DEVICE.type == "cuda":
         torch.cuda.reset_peak_memory_stats()
     t0 = time.time()
-    per_epoch: list[float] = []
+    losses = torch.zeros(EPOCHS, device=DEVICE)
     model.train()
     for epoch in range(EPOCHS):
-        total, steps = 0.0, 0
+        steps = 0
         for mp_sym, sup_canon in folds:
             n_sup = sup_canon.shape[1]
             if n_sup == 0:
@@ -289,33 +295,28 @@ def train_category(
                 ]
             )
             neg_dst = torch.randint(0, n_nodes, (n_sup,), device=DEVICE)
-            with torch.amp.autocast(
-                device_type=DEVICE.type, dtype=amp_dtype, enabled=USE_BF16
-            ):
+            with torch.amp.autocast(device_type=DEVICE.type, dtype=amp_dtype, enabled=USE_BF16):
                 out = model(x_input, mp_sym)
                 pos_logits = (out[sup_canon[0]] * out[sup_canon[1]]).sum(-1)
                 neg_logits = (out[neg_src] * out[neg_dst]).sum(-1)
                 logits = torch.cat([pos_logits, neg_logits])
-                labels = torch.cat(
-                    [torch.ones_like(pos_logits), torch.zeros_like(neg_logits)]
-                )
+                labels = torch.cat([torch.ones_like(pos_logits), torch.zeros_like(neg_logits)])
                 loss = F.binary_cross_entropy_with_logits(logits, labels)
             loss.backward()
             opt.step()
-            total += loss.item()
+            losses[epoch] += loss.detach()
             steps += 1
         sched.step()
-        per_epoch.append(total / max(steps, 1))
+        losses[epoch] /= max(steps, 1)
+    per_epoch = losses.tolist()
 
     model.eval()
     recall = None
     with torch.no_grad():
-        with torch.amp.autocast(
-            device_type=DEVICE.type, dtype=amp_dtype, enabled=USE_BF16
-        ):
+        with torch.amp.autocast(device_type=DEVICE.type, dtype=amp_dtype, enabled=USE_BF16):
             emb = F.normalize(model(x_input, train_sym).float(), dim=-1)
-        if test.shape[1]:
-            recall = recall_at_k(emb, test)
+        if validation.shape[1]:
+            recall = recall_at_k(emb, validation)
 
     train_minutes = (time.time() - t0) / 60.0
     # Note: on Windows WDDM, PyTorch reports logical allocated memory which can
@@ -324,24 +325,24 @@ def train_category(
 
     print(
         f"  {cat:6s} nodes={len(asins):>7,} train_edges={train.shape[1]:>10,} "
-        f"(undir={train_sym.shape[1]:>10,}) test_edges={test.shape[1]:>10,} "
+        f"(undir={train_sym.shape[1]:>10,}) validation_edges={validation.shape[1]:>10,} "
         f"loss={per_epoch[-1]:.4f} "
         f"recall@10={recall if recall is None else f'{recall:.4f}'} "
         f"vram={peak_vram_gb:.2f}GB ({train_minutes * 60:.1f}s)",
         flush=True,
     )
 
-    state_dict = model.state_dict()
-    n_train, n_test = int(train.shape[1]), int(test.shape[1])
+    state_dict = {name: value.cpu() for name, value in model.state_dict().items()}
+    n_train, n_validation = int(train.shape[1]), int(validation.shape[1])
     # free GPU before the next category
-    del model, opt, sched, folds, x_input, train, train_sym, test, emb
+    del model, opt, sched, folds, x_input, train, train_sym, validation, emb
     if DEVICE.type == "cuda":
         torch.cuda.empty_cache()
     return {
         "nodes": len(asins),
         "train_edges": n_train,
-        "test_edges": n_test,
-        "low_support": n_test < 50,
+        "validation_edges": n_validation,
+        "low_support": n_validation < 50,
         "final_loss": per_epoch[-1],
         "per_epoch_loss": per_epoch,
         "val_recall_at_10": recall,
@@ -369,11 +370,15 @@ def train(cats: list[str] | None) -> int:
     )
     n = sum(m["nodes"] for m in per_cat.values())
     slices = {
-        c: {"nodes": m["nodes"], "train_edges": m["train_edges"], "test_edges": m["test_edges"]}
+        c: {
+            "nodes": m["nodes"],
+            "train_edges": m["train_edges"],
+            "validation_edges": m["validation_edges"],
+        }
         for c, m in per_cat.items()
     }
     total_min = sum(m["train_minutes"] for m in per_cat.values())
-    total_test_edges = sum(m["test_edges"] for m in per_cat.values())
+    total_validation_edges = sum(m["validation_edges"] for m in per_cat.values())
     recalls_valid = [m for m in per_cat.values() if m["val_recall_at_10"] is not None]
     unweighted_r = (
         sum(m["val_recall_at_10"] for m in recalls_valid) / len(recalls_valid)
@@ -381,11 +386,12 @@ def train(cats: list[str] | None) -> int:
         else None
     )
     edge_weighted_r = (
-        sum(m["val_recall_at_10"] * m["test_edges"] for m in recalls_valid) / total_test_edges
-        if total_test_edges
+        sum(m["val_recall_at_10"] * m["validation_edges"] for m in recalls_valid)
+        / total_validation_edges
+        if total_validation_edges
         else None
     )
-    eligible = [m["val_recall_at_10"] for m in recalls_valid if m["test_edges"] >= 50]
+    eligible = [m["val_recall_at_10"] for m in recalls_valid if m["validation_edges"] >= 50]
     filtered_r = sum(eligible) / len(eligible) if eligible else None
     (MODEL_DIR / "metrics.json").write_text(
         json.dumps(
@@ -396,7 +402,7 @@ def train(cats: list[str] | None) -> int:
                     "filtered_recall_at_10_min50": filtered_r,
                     "unweighted_recall_at_10": unweighted_r,
                     "eligible_categories_min50": len(eligible),
-                    "total_test_edges": total_test_edges,
+                    "total_validation_edges": total_validation_edges,
                 },
                 "per_category": per_cat,
                 "total_minutes": round(total_min, 2),
@@ -424,7 +430,7 @@ def train(cats: list[str] | None) -> int:
         f"edge-weighted recall@10={edge_weighted_r:.4f} "
         f"(>=50 edges mean={filtered_r:.4f}, unweighted all={unweighted_r:.4f})"
         if edge_weighted_r is not None and filtered_r is not None and unweighted_r is not None
-        else "no test edges anywhere"
+        else "no validation edges anywhere"
     )
     print(f"\nmodel.pt: {MODEL_PATH} ({len(cats)} categories, {n:,} products covered)")
     print(
@@ -453,11 +459,11 @@ def embed(cats: list[str] | None, *, train_only: bool = False) -> int:
     frames: list[pl.DataFrame] = []
     t0 = time.time()
     for cat in cats:
-        asins, x, train_edges, _test = build_graph(cat, products, edge_meta, text_df, DEVICE)
+        asins, x, train_edges, _validation = build_graph(cat, products, edge_meta, text_df, DEVICE)
         if train_only:
             edge_index = _symmetrize(train_edges)
         else:
-            # full graph: train + test edges (no held-out set in production)
+            # full graph: train + validation + test edges (no held-out set in production)
             sub = edge_meta.filter(pl.col("category_id") == cat)
             idx = {a: i for i, a in enumerate(asins)}
             full = (
@@ -474,8 +480,9 @@ def embed(cats: list[str] | None, *, train_only: bool = False) -> int:
         amp_dtype = torch.bfloat16 if USE_BF16 else torch.float32
         x_in = x.to(amp_dtype) if USE_BF16 else x.float()
         model.eval()
-        with torch.no_grad(), torch.amp.autocast(
-            device_type=DEVICE.type, dtype=amp_dtype, enabled=USE_BF16
+        with (
+            torch.no_grad(),
+            torch.amp.autocast(device_type=DEVICE.type, dtype=amp_dtype, enabled=USE_BF16),
         ):
             emb = F.normalize(model(x_in, data.edge_index).float(), dim=-1).half()
         rows = [(a, emb[i].cpu().numpy().tobytes()) for i, a in enumerate(asins)]
@@ -483,7 +490,7 @@ def embed(cats: list[str] | None, *, train_only: bool = False) -> int:
             pl.DataFrame({"asin": [r[0] for r in rows], "embedding": [r[1] for r in rows]})
         )
         print(f"  {cat:6s} {len(asins):>7,} nodes embedded ({time.time() - t0:.1f}s)", flush=True)
-        del model, data, x, train_edges, _test, emb
+        del model, data, x, train_edges, _validation, emb
         torch.cuda.empty_cache()
 
     result = pl.concat(frames).sort("asin")

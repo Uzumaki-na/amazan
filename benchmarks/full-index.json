@@ -1,0 +1,55 @@
+{
+  "points": 1356431,
+  "coverage": {
+    "text_dense": 1356431,
+    "image": 1356205,
+    "graph": 1356431
+  },
+  "indexed_vectors": 4069067,
+  "collection": "amazan-products-20261230",
+  "sampled_products": 483,
+  "omitted_images_checked": 226,
+  "stats_sha256": "b8ec3fc44b8639b833d392ca47b2c2005619b9f0338f508703ed3029507e7b63",
+  "stats_dvc_md5": "be6d2147e7aa92262a6205e278e02870",
+  "build": {
+    "collection": "amazan-products-20261230",
+    "qdrant_version": "1.20.3",
+    "total_points": 1356431,
+    "indexed_vectors": 4069067,
+    "collection_status": "green",
+    "text_coverage": 1356431,
+    "image_coverage": 1356205,
+    "graph_coverage": 1356431,
+    "partial_image_omitted": 226,
+    "upload_seconds": 613.7,
+    "upload_throughput_pts_sec": 2210.4,
+    "wall_seconds": 2566.8,
+    "throughput_pts_sec": 528.4,
+    "vector_storage_dtype": "fp16",
+    "estimated_raw_vector_gb": 4.04,
+    "hnsw": {
+      "m": 16,
+      "ef_construction": 200,
+      "ef_search": 256
+    },
+    "optimizer": {
+      "memmap_threshold": 10000,
+      "indexing_threshold": 0,
+      "final_indexing_threshold": 10000,
+      "max_optimization_threads": 12
+    },
+    "payload_fields": [
+      "category_id",
+      "category_name",
+      "price_normalized",
+      "stars",
+      "reviews",
+      "isBestSeller",
+      "boughtInLastMonth",
+      "asin",
+      "graph_space",
+      "title",
+      "imgUrl"
+    ]
+  }
+}

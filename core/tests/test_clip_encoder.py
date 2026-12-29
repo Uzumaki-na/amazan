@@ -133,3 +133,18 @@ def test_cpu_encode_shape_and_latency(cpu_encoder) -> None:
     assert len(vec) == 512
     norm = sum(v * v for v in vec) ** 0.5
     assert norm == pytest.approx(1.0, abs=1e-3)
+
+
+def test_batch_gpu_parity_and_mixed_bad_inputs(gpu_encoder):
+    first, second = _jpeg_bytes(), _png_bytes()
+    expected = [asyncio.run(gpu_encoder.encode_image(x)) for x in (first, second)]
+
+    async def run():
+        return await asyncio.gather(
+            *(gpu_encoder.encode_image(x) for x in (first, b"bad", second)), return_exceptions=True
+        )
+
+    rows = asyncio.run(run())
+    assert isinstance(rows[1], ValueError)
+    for single, batched in zip(expected, (rows[0], rows[2]), strict=True):
+        assert sum(a * b for a, b in zip(single, batched, strict=True)) > 0.999

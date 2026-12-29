@@ -5,6 +5,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 
+class IndexUnavailable(RuntimeError):
+    """Transient vector index outage. The caller can retry later."""
+
+
 @dataclass
 class ScoredCandidate:
     """A single ANN result with its payload."""

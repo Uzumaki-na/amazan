@@ -149,8 +149,8 @@ def edges_split_for_file(
     train_users = shuffled.head(n_train)["user_id"]
     test_users = shuffled.tail(n_users - n_train)["user_id"]
 
-    train_pairs = df.filter(pl.col("user_id").is_in(train_users))
-    test_pairs = df.filter(pl.col("user_id").is_in(test_users))
+    train_pairs = df.filter(pl.col("user_id").is_in(train_users.implode()))
+    test_pairs = df.filter(pl.col("user_id").is_in(test_users.implode()))
 
     train_edges = _edges_from_pairs(train_pairs, cat_id)
     raw_test_edges = _edges_from_pairs(test_pairs, cat_id)

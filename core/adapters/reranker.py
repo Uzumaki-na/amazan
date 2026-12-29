@@ -36,10 +36,13 @@ import logging
 from dataclasses import replace
 from pathlib import Path
 
+from core.adapters.batching import Batcher
 from core.adapters.model_files import local_transformers_model
 from core.config import SharedConfig
+from core.config.stage_models import verify_reranker
 from core.ports.ann import ScoredCandidate
 from core.ports.reranker import RerankerPort
+from core.timing import timed
 
 logger = logging.getLogger("amazan.reranker")
 
@@ -137,7 +140,9 @@ class BGERerankerAdapter(RerankerPort):
             self._device, self._dtype = "cpu", "onnx_int8"
         self._batch_size = batch_size
         self._max_length = max_length
+        self._batch = Batcher(128, cache_size=config.rerank_cache_size, name="rerank")
         self._scorer = None
+        self.checkpoint_sha256 = None
         self._lock = asyncio.Lock()
 
     # ── introspection (used by /health and tests) ────────────────────
@@ -175,6 +180,7 @@ class BGERerankerAdapter(RerankerPort):
         name = local_transformers_model(self._config.serving_model_dir, self._config.reranker)
         if self._config.serving_backend == "onnx":
             return _OrtScorer(name)
+        self.checkpoint_sha256 = verify_reranker(Path(name), self._config.reranker)
         from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
         logger.info(
@@ -191,6 +197,15 @@ class BGERerankerAdapter(RerankerPort):
 
     # ── RerankerPort ─────────────────────────────────────────────────
 
+    def _score(self, items):
+        scores = self._scorer.score(
+            [list(item) for item in items], max_length=self._max_length, batch_size=self._batch_size
+        )
+        if not np.isfinite(scores).all():
+            raise ValueError("Invalid cross-encoder scores")
+        return scores
+
+    @timed("rerank")
     async def rerank(
         self,
         query: str,
@@ -216,11 +231,9 @@ class BGERerankerAdapter(RerankerPort):
         if not scoreable:
             return head + tail  # nothing to score — pass through untouched
 
-        scorer = await self._ensure_scorer()
-        pairs = [[query, c.payload["title"]] for c in scoreable]
-        scores = await asyncio.to_thread(
-            scorer.score, pairs, max_length=self._max_length, batch_size=self._batch_size
-        )
+        await self._ensure_scorer()
+        pairs = [(query, c.payload["title"]) for c in scoreable]
+        scores = await self._batch.submit(self._score, pairs)
 
         scored = [
             replace(c, score=float(s), payload={**c.payload, "ann_score": c.score})

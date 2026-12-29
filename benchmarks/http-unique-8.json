@@ -1,0 +1,190 @@
+{
+  "workload": "unique",
+  "options": {
+    "rerank_k": 8
+  },
+  "protocol": "Loopback HTTP, closed loop. Distinct five-token title fragments. Known-item retrieval only.",
+  "sample_sha256": "a0eee3aaec04e3ed1d8e2cf3e8b21b0b9b73c0ad230fc40728a23efcc21b6c6a",
+  "tier": "k3s-gpu",
+  "startup_vram_bytes": 0.0,
+  "runs": [
+    {
+      "concurrency": 1,
+      "requests": 100,
+      "successes": 100,
+      "errors": {},
+      "successful_rps": 19.77,
+      "success_ms": {
+        "p50": 50.36,
+        "p95": 60.01,
+        "p99": 66.34
+      },
+      "stage_ms": {
+        "encode_queue": {
+          "p50": 0.01,
+          "p95": 0.03,
+          "p99": 0.03
+        },
+        "encode": {
+          "p50": 11.9,
+          "p95": 19.55,
+          "p99": 22.24
+        },
+        "ann_queue": {
+          "p50": 0.06,
+          "p95": 0.09,
+          "p99": 0.11
+        },
+        "ann": {
+          "p50": 11.67,
+          "p95": 14.12,
+          "p99": 16.18
+        },
+        "rerank_queue": {
+          "p50": 0.02,
+          "p95": 0.04,
+          "p99": 0.06
+        },
+        "rerank": {
+          "p50": 19.7,
+          "p95": 27.38,
+          "p99": 29.28
+        },
+        "total": {
+          "p50": 46.99,
+          "p95": 55.97,
+          "p99": 63.11
+        }
+      },
+      "known_item": {
+        "hit_at_1": 0.06,
+        "hit_at_10": 0.58,
+        "mrr_at_10": 0.18502777777777776
+      },
+      "gpu": {
+        "samples": 25,
+        "device_memory_peak_mib": 5470,
+        "mean_gpu_utilization_pct": 38.8
+      }
+    },
+    {
+      "concurrency": 5,
+      "requests": 100,
+      "successes": 100,
+      "errors": {},
+      "successful_rps": 35.05,
+      "success_ms": {
+        "p50": 138.77,
+        "p95": 187.46,
+        "p99": 204.01
+      },
+      "stage_ms": {
+        "encode_queue": {
+          "p50": 8.2,
+          "p95": 21.99,
+          "p99": 39.26
+        },
+        "encode": {
+          "p50": 47.77,
+          "p95": 72.53,
+          "p99": 92.87
+        },
+        "ann_queue": {
+          "p50": 0.18,
+          "p95": 0.57,
+          "p99": 5.3
+        },
+        "ann": {
+          "p50": 14.39,
+          "p95": 30.78,
+          "p99": 60.18
+        },
+        "rerank_queue": {
+          "p50": 15.31,
+          "p95": 39.56,
+          "p99": 49.72
+        },
+        "rerank": {
+          "p50": 63.38,
+          "p95": 97.45,
+          "p99": 103.78
+        },
+        "total": {
+          "p50": 132.89,
+          "p95": 179.38,
+          "p99": 182.58
+        }
+      },
+      "known_item": {
+        "hit_at_1": 0.08,
+        "hit_at_10": 0.64,
+        "mrr_at_10": 0.21011904761904762
+      },
+      "gpu": {
+        "samples": 13,
+        "device_memory_peak_mib": 5528,
+        "mean_gpu_utilization_pct": 64.46
+      }
+    },
+    {
+      "concurrency": 10,
+      "requests": 100,
+      "successes": 100,
+      "errors": {},
+      "successful_rps": 37.89,
+      "success_ms": {
+        "p50": 247.42,
+        "p95": 356.73,
+        "p99": 372.81
+      },
+      "stage_ms": {
+        "encode_queue": {
+          "p50": 15.84,
+          "p95": 71.97,
+          "p99": 75.51
+        },
+        "encode": {
+          "p50": 62.41,
+          "p95": 109.78,
+          "p99": 112.81
+        },
+        "ann_queue": {
+          "p50": 12.76,
+          "p95": 138.08,
+          "p99": 195.28
+        },
+        "ann": {
+          "p50": 45.0,
+          "p95": 223.03,
+          "p99": 250.55
+        },
+        "rerank_queue": {
+          "p50": 20.49,
+          "p95": 66.78,
+          "p99": 72.91
+        },
+        "rerank": {
+          "p50": 82.35,
+          "p95": 166.95,
+          "p99": 173.01
+        },
+        "total": {
+          "p50": 234.56,
+          "p95": 342.08,
+          "p99": 352.61
+        }
+      },
+      "known_item": {
+        "hit_at_1": 0.07,
+        "hit_at_10": 0.56,
+        "mrr_at_10": 0.17300396825396824
+      },
+      "gpu": {
+        "samples": 13,
+        "device_memory_peak_mib": 5578,
+        "mean_gpu_utilization_pct": 72.15
+      }
+    }
+  ],
+  "gpu_sampling": "Device 0, 200 ms nvidia-smi, includes other processes"
+}

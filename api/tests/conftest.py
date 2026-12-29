@@ -140,7 +140,7 @@ def _graph_vec(spec: tuple | None) -> list[float] | None:
 def _build_fake_container(cfg: SharedConfig):
     import uuid
 
-    ann = QdrantAnnAdapter(cfg, embedded=True)
+    ann = QdrantAnnAdapter(cfg, embedded=True, raise_on_unavailable=True)
     from qdrant_client.models import Distance, PointStruct, VectorParams
 
     ann.client.create_collection(
@@ -170,6 +170,7 @@ def _build_fake_container(cfg: SharedConfig):
                     "title": title,
                     "imgUrl": f"https://img.example/{asin}.jpg",
                     "category_id": cat,
+                    "graph_space": "shared" if gspec else None,
                     "category_name": {"5": "Tools", "9": "Kitchen", "12": "Furniture"}[cat],
                     "price_normalized": price,
                     "stars": stars,
@@ -190,6 +191,7 @@ def _build_fake_container(cfg: SharedConfig):
 
 @pytest.fixture()
 def api(monkeypatch):
+    monkeypatch.setenv("AMAZAN_NEIGHBORS", "")
     monkeypatch.setattr(main_mod, "build_container", _build_fake_container)
     app = create_app(SharedConfig(deployment_tier="cpu", api_warmup="none"))
     from fastapi.testclient import TestClient

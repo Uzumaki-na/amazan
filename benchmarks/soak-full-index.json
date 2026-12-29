@@ -1,0 +1,113 @@
+{
+  "workers": {
+    "listwise": 4,
+    "pairwise": 1,
+    "unique": 3,
+    "image": 2
+  },
+  "protocol": "Closed loop, cyclic 512 probes per workload, depth 8 text, synthetic PNG, ten partners. Worst p95 across eight requests per worker per batch.",
+  "windows": [
+    {
+      "seconds": 46.272,
+      "groups": {
+        "listwise": {
+          "requests": 2016,
+          "successes": 2016,
+          "batches": 63,
+          "worst_batch_p95_ms": 1205.96,
+          "errors": []
+        },
+        "pairwise": {
+          "requests": 80,
+          "successes": 80,
+          "batches": 10,
+          "worst_batch_p95_ms": 2374.55,
+          "errors": []
+        },
+        "unique": {
+          "requests": 192,
+          "successes": 192,
+          "batches": 8,
+          "worst_batch_p95_ms": 3657.89,
+          "errors": []
+        },
+        "image": {
+          "requests": 304,
+          "successes": 304,
+          "batches": 19,
+          "worst_batch_p95_ms": 2928.34,
+          "errors": []
+        }
+      },
+      "successful_rps": 56.02
+    },
+    {
+      "seconds": 45.274,
+      "groups": {
+        "listwise": {
+          "requests": 2144,
+          "successes": 2144,
+          "batches": 67,
+          "worst_batch_p95_ms": 268.47,
+          "errors": []
+        },
+        "pairwise": {
+          "requests": 144,
+          "successes": 144,
+          "batches": 18,
+          "worst_batch_p95_ms": 1168.36,
+          "errors": []
+        },
+        "unique": {
+          "requests": 360,
+          "successes": 360,
+          "batches": 15,
+          "worst_batch_p95_ms": 994.96,
+          "errors": []
+        },
+        "image": {
+          "requests": 416,
+          "successes": 416,
+          "batches": 26,
+          "worst_batch_p95_ms": 807.48,
+          "errors": []
+        }
+      },
+      "successful_rps": 67.68
+    },
+    {
+      "seconds": 45.825,
+      "groups": {
+        "listwise": {
+          "requests": 2080,
+          "successes": 2080,
+          "batches": 65,
+          "worst_batch_p95_ms": 260.92,
+          "errors": []
+        },
+        "pairwise": {
+          "requests": 96,
+          "successes": 96,
+          "batches": 12,
+          "worst_batch_p95_ms": 1907.25,
+          "errors": []
+        },
+        "unique": {
+          "requests": 408,
+          "successes": 408,
+          "batches": 17,
+          "worst_batch_p95_ms": 1788.89,
+          "errors": []
+        },
+        "image": {
+          "requests": 304,
+          "successes": 304,
+          "batches": 19,
+          "worst_batch_p95_ms": 1625.81,
+          "errors": []
+        }
+      },
+      "successful_rps": 63.02
+    }
+  ]
+}

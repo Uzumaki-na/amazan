@@ -19,10 +19,11 @@ offline = { workspace = true }
 api = { workspace = true }
 
 [dependency-groups]
-dev = ["api", "dvc>=3.67.1", "dvc-s3>=3.2.1", "offline", "pytest>=9.1.1", "ruff>=0.16.0"]
+test = ["api", "offline", "pytest>=9.1.1", "ruff>=0.16.0"]
+dev = [{ include-group = "test" }, "dvc>=3.67.1", "dvc-s3>=3.2.1"]
 
 [tool.pytest.ini_options]
-testpaths = ["core/tests/test_registry.py"]
+testpaths = ["core/tests", "api/tests", "offline/tests"]
 
 [tool.ruff]
 line-length = 100

@@ -6,8 +6,8 @@ with a persistent local-mode storage directory built offline (Tier 1, AD-5).
 
 Error handling contract (story AC):
   - connection refused / timeout -> retry (3x, exponential backoff), then
-    degrade gracefully by returning [] (the API layer answers "couldn't
-    reach the search engine" instead of crashing)
+    raise IndexUnavailable for the service. Standalone search callers can
+    retain the legacy empty-list fallback.
   - collection not found -> RuntimeError with a clear message pointing at
     the build_index runbook step (config error, never transient)
 
@@ -25,10 +25,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from concurrent.futures import ThreadPoolExecutor
+from time import perf_counter
 from typing import Any
 
+from core.adapters.batching import BusyError
 from core.config import SharedConfig
-from core.ports.ann import ANNPort, ScoredCandidate
+from core.ports.ann import ANNPort, IndexUnavailable, ScoredCandidate
+from core.timing import count, current, timed
 
 logger = logging.getLogger("amazan.ann")
 
@@ -85,12 +89,32 @@ def _classify(exc: BaseException, retryable: tuple[type[BaseException], ...]) ->
         return "not_found"
     if getattr(exc, "status_code", None) == 404:
         return "not_found"
-    if isinstance(exc, retryable):
+    code = getattr(exc, "code", None)
+    status = getattr(code(), "name", None) if callable(code) else None
+    if status == "NOT_FOUND":
+        return "not_found"
+    if status in {"INVALID_ARGUMENT", "PERMISSION_DENIED", "UNAUTHENTICATED"}:
+        return "fatal"
+    if isinstance(exc, (ConnectionError, TimeoutError, *retryable)):
         return "retry"
     text = str(exc).lower()
     if "timed out" in text or "timeout" in text or "connection" in text:
         return "retry"
     return "fatal"
+
+
+def verify_vectors(vectors, expected):
+    """The scoring code requires named, cosine-normalized vectors of known dimensions."""
+    from qdrant_client.models import Distance
+
+    for name, size in expected.items():
+        if (
+            not isinstance(vectors, dict)
+            or name not in vectors
+            or vectors[name].size != size
+            or vectors[name].distance != Distance.COSINE
+        ):
+            raise ValueError(f"Incompatible vector {name}")
 
 
 class QdrantAnnAdapter(ANNPort):
@@ -107,11 +131,19 @@ class QdrantAnnAdapter(ANNPort):
         *,
         embedded: bool,
         retry_count: int = 3,
+        raise_on_unavailable: bool = False,
         retry_backoff: float = 0.5,
     ) -> None:
         self._config = config
         self._embedded = embedded
+        self._workers = (
+            ThreadPoolExecutor(config.qdrant_max_searches, thread_name_prefix="ann")
+            if config.qdrant_max_searches
+            else None
+        )
+        self._pending = 0
         self._retry_count = retry_count
+        self._raise_on_unavailable = raise_on_unavailable
         self._retry_backoff = retry_backoff
         self._retryable = _build_retryable()
         self._attempts = 0  # last search's attempt count (test introspection)
@@ -162,6 +194,56 @@ class QdrantAnnAdapter(ANNPort):
 
     # ── ANNPort ──────────────────────────────────────────────────────
 
+    async def _submit_query(self, fn, kwargs):
+        """Isolate HNSW work from the shared model/lookup thread pool."""
+        if self._pending >= self._config.qdrant_max_searches + self._config.qdrant_max_waiting:
+            count("ann_rejected")
+            raise BusyError("Vector search queue full")
+        self._pending += 1
+        queued = perf_counter()
+
+        def search():
+            started = perf_counter()
+            return started - queued, fn(collection_name=self.collection, **kwargs)
+
+        try:
+            wait, result = await asyncio.get_running_loop().run_in_executor(self._workers, search)
+            trace = current.get()
+            if trace:
+                trace.seconds["ann_queue"] += wait
+            return result
+        finally:
+            self._pending -= 1
+
+    async def _call(self, fn, *, search=False, collection=None, **kwargs):
+        # A collaborative request can run two searches on this instance concurrently.
+        for attempt in range(self._retry_count + 1):
+            self._attempts = attempt + 1  # diagnostics only
+            try:
+                if search and self._workers:
+                    return await self._submit_query(fn, kwargs)
+                return await asyncio.to_thread(
+                    fn, collection_name=collection or self.collection, **kwargs
+                )
+            except Exception as exc:
+                kind = _classify(exc, self._retryable)
+                if kind == "not_found":
+                    if self._raise_on_unavailable:
+                        count("index_unavailable")
+                        raise IndexUnavailable("Vector index unavailable") from exc
+                    raise RuntimeError(
+                        f"Qdrant collection '{self.collection}' not found. "
+                        "Please build it first with offline/stages/build_index.py"
+                    ) from exc
+                if kind != "retry":
+                    raise
+                if attempt == self._retry_count:
+                    count("index_unavailable")
+                    raise IndexUnavailable("Vector index unavailable") from exc
+                count("index_retries")
+                await asyncio.sleep(self._retry_backoff * 2**attempt)
+
+    @timed("ann")
     async def search(
         self,
         vector: list[float],
@@ -170,68 +252,50 @@ class QdrantAnnAdapter(ANNPort):
         filter_dict: dict[str, Any] | None = None,
         vector_name: str = "text_dense",
     ) -> list[ScoredCandidate]:
-        """Nearest-neighbour search against one named vector of the collection.
-
-        Returns [] after exhausting retries on connection/timeout failures
-        (graceful degradation); raises RuntimeError if the collection is
-        missing, and lets dimension errors and other fatals propagate.
-        """
+        """Search one named vector with a request-local retry budget."""
         from qdrant_client.models import SearchParams
 
-        query_filter = _build_filter(filter_dict) if filter_dict else None
-        self._attempts = 0
-        while True:
-            self._attempts += 1
-            try:
-                response = await asyncio.to_thread(
-                    self._client.query_points,
-                    collection_name=self.collection,
-                    query=vector,
+        try:
+            if not self._embedded:
+                from core.adapters.qdrant_wire import query
+
+                return await self._call(
+                    query,
+                    search=True,
+                    stub=self._client.grpc_points,
+                    vector=vector,
                     using=vector_name,
                     limit=top_k,
-                    query_filter=query_filter,
-                    with_payload=True,
-                    search_params=SearchParams(hnsw_ef=self._config.hnsw_ef_search),
+                    ef=self._config.hnsw_ef_search,
+                    filters=_build_filter(filter_dict) if filter_dict else None,
                 )
-                return [
-                    ScoredCandidate(
-                        asin=(p.payload or {}).get("asin", str(p.id)),
-                        score=float(p.score),
-                        payload=dict(p.payload or {}),
-                    )
-                    for p in response.points
-                ]
-            except Exception as exc:  # classified below; fatals re-raised
-                kind = _classify(exc, self._retryable)
-                if kind == "not_found":
-                    raise RuntimeError(
-                        f"Qdrant collection '{self.collection}' not found — build it "
-                        "first (Story 2.6 runbook: port-forward qdrant, run "
-                        "offline/stages/build_index.py)"
-                    ) from exc
-                if kind == "fatal" or self._attempts > self._retry_count:
-                    if kind == "retry":
-                        logger.warning(
-                            "ANN search failed after %d attempts (%s: %s) — "
-                            "degrading to empty results",
-                            self._attempts,
-                            type(exc).__name__,
-                            exc,
-                        )
-                        return []
-                    raise
-                backoff = self._retry_backoff * 2 ** (self._attempts - 1)
-                logger.info(
-                    "ANN search attempt %d/%d failed (%s: %s) — retrying in %.1fs",
-                    self._attempts,
-                    self._retry_count + 1,
-                    type(exc).__name__,
-                    exc,
-                    backoff,
-                )
-                await asyncio.sleep(backoff)
+            response = await self._call(
+                self._client.query_points,
+                search=True,
+                query=vector,
+                using=vector_name,
+                limit=top_k,
+                query_filter=_build_filter(filter_dict) if filter_dict else None,
+                with_payload=True,
+                search_params=SearchParams(hnsw_ef=self._config.hnsw_ef_search),
+            )
+        except IndexUnavailable:
+            if self._raise_on_unavailable:
+                raise
+            logger.warning("ANN search exhausted retries, returning no candidates")
+            return []
+        return [
+            ScoredCandidate(
+                asin=(p.payload or {}).get("asin", str(p.id)),
+                score=float(p.score),
+                payload=dict(p.payload or {}),
+            )
+            for p in response.points
+        ]
 
     def close(self) -> None:
+        if self._workers:
+            self._workers.shutdown(wait=True, cancel_futures=True)
         self._client.close()
 
     async def check_connection(self) -> bool:
@@ -241,23 +305,44 @@ class QdrantAnnAdapter(ANNPort):
         logs CRITICAL and exits; Tier 0 never serves silently degraded).
         Embedded-with-path mode: verifies the collection exists — a Tier-1
         deployment without its data directory fails at boot, not on the
-        first search. Bare :memory: (tests) is trivially healthy.
+        first search. Unseeded in-memory containers can boot for fixtures
+        but explicitly report that they are not ready.
         """
-        if not self._embedded:
-            await asyncio.to_thread(self._client.get_collections)  # raises if unreachable
-            return True
-        if self._embedded_path:
-            collections = await asyncio.to_thread(self._client.get_collections)
-            names = {c.name for c in collections.collections}
-            if self.collection not in names:
+        try:
+            info = await asyncio.to_thread(self._client.get_collection, self.collection)
+        except Exception as exc:
+            if self._embedded and _classify(exc, self._retryable) == "not_found":
+                if not self._embedded_path:
+                    return False
                 raise RuntimeError(
-                    f"embedded Qdrant at {self._embedded_path!r} has no collection "
-                    f"'{self.collection}' — build it with "
-                    "deploy/hf-spaces/build_embedded_index.py"
+                    f"Embedded index missing {self.collection}. "
+                    "Run deploy/hf-spaces/build_embedded_index.py"
+                ) from exc
+            raise
+        verify_vectors(
+            info.config.params.vectors,
+            {
+                "text_dense": self._config.text_dense_dims,
+                "image": self._config.image_dims,
+                "graph": self._config.graph_dims,
+            },
+        )
+        if self._config.qdrant_graph_collection:
+            separate = await asyncio.to_thread(
+                self._client.get_collection, self._config.qdrant_graph_collection
+            )
+            verify_vectors(separate.config.params.vectors, {"graph": self._config.graph_dims})
+            counts = await asyncio.gather(
+                *(
+                    asyncio.to_thread(self._client.count, name, exact=True)
+                    for name in (self.collection, self._config.qdrant_graph_collection)
                 )
+            )
+            if counts[0].count != counts[1].count or separate.status.value != "green":
+                raise ValueError("Incomplete graph release")
+        if not info.points_count:
+            raise ValueError("Empty vector index")
         return True
-
-    # ── point lookups (Story 3.8) ────────────────────────────────────
 
     def _point_id(self, asin: str) -> str:
         """Point-id keying contract from build_index (Story 2.6):
@@ -268,9 +353,8 @@ class QdrantAnnAdapter(ANNPort):
 
     async def get_point(self, asin: str) -> ScoredCandidate | None:
         """Payload-only point lookup by ASIN (point-id keying: uuid5(asin))."""
-        points = await asyncio.to_thread(
+        points = await self._call(
             self._client.retrieve,
-            collection_name=self.collection,
             ids=[self._point_id(asin)],
             with_payload=True,
             with_vectors=False,  # qdrant-client 1.18: plural, both modes
@@ -284,9 +368,13 @@ class QdrantAnnAdapter(ANNPort):
     async def get_vector(self, asin: str, *, vector_name: str = "text_dense") -> list[float] | None:
         """One named vector of a product; None if the ASIN or that vector
         is missing (e.g. the 226 partial-image products on the image axis)."""
-        points = await asyncio.to_thread(
+        if vector_name == "graph" and self._config.qdrant_graph_collection:
+            result = await self.get_points(
+                [asin], with_payload=False, with_vectors=True, vector_names=("graph",)
+            )
+            return result[asin][1]["graph"] if asin in result else None
+        points = await self._call(
             self._client.retrieve,
-            collection_name=self.collection,
             ids=[self._point_id(asin)],
             with_payload=False,
             with_vectors=True,  # qdrant-client 1.18: plural, both modes
@@ -299,6 +387,7 @@ class QdrantAnnAdapter(ANNPort):
             return [float(x) for x in raw] if raw else None
         return [float(x) for x in vector] if vector else None
 
+    @timed("points")
     async def get_points(
         self,
         asins: list[str],
@@ -312,13 +401,37 @@ class QdrantAnnAdapter(ANNPort):
             return {}
         unique_asins = list(dict.fromkeys(asins))
         id_to_asin = {self._point_id(a): a for a in unique_asins}
-        points = await asyncio.to_thread(
-            self._client.retrieve,
-            collection_name=self.collection,
-            ids=list(id_to_asin.keys()),
-            with_payload=with_payload,
-            with_vectors=list(vector_names) if with_vectors else False,
-        )
+        if not self._embedded and with_payload and not with_vectors:
+            from core.adapters.qdrant_wire import retrieve
+
+            return await self._call(retrieve, stub=self._client.grpc_points, keys=id_to_asin)
+        names = list(vector_names) if with_vectors else []
+        extra = self._config.qdrant_graph_collection if "graph" in names else ""
+        if extra:
+            names.remove("graph")
+
+        async def fetch(collection, payload, vectors):
+            return await self._call(
+                self._client.retrieve,
+                collection=collection,
+                ids=list(id_to_asin),
+                with_payload=payload,
+                with_vectors=vectors or False,
+            )
+
+        if extra and (names or with_payload):
+            points, graph = await asyncio.gather(
+                fetch(self.collection, with_payload, names), fetch(extra, False, ["graph"])
+            )
+            overlay = {p.id: p.vector or {} for p in graph}
+            for record in points:
+                if not overlay.get(record.id, {}).get("graph"):
+                    raise IndexUnavailable("Missing refreshed graph vector")
+                record.vector = {**(record.vector or {}), "graph": overlay[record.id]["graph"]}
+        elif extra:
+            points = await fetch(extra, False, ["graph"])
+        else:
+            points = await fetch(self.collection, with_payload, names)
         out: dict[str, tuple[ScoredCandidate, dict[str, list[float]]]] = {}
         for p in points:
             payload = dict(p.payload or {})

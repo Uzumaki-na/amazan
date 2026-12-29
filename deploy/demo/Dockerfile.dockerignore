@@ -1,0 +1,12 @@
+**
+!uv.lock
+!pyproject.toml
+!offline/pyproject.toml
+!api/**/*.py
+!api/showcase.json
+!core/**/*.py
+!core/config/shared.yaml
+!core/pyproject.toml
+!api/pyproject.toml
+**/tests/
+**/build/

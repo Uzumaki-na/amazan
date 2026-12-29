@@ -1,9 +1,7 @@
 """Story 3.8 — GET /api/v1/similar/{asin} tests (offline, conftest fixtures).
 
-The fixture's graph axes encode a collaborative signal that differs from
-content (P1 gloves and P3 kettle are co-purchased), so the bought-together
-axis provably ranks by graph, not text. P4 has no graph vector (partial
-point) for the 404 path.
+The collaborative axis combines text with graph scores within a shared model.
+Products without graph evidence fall back to dense retrieval.
 
 Run (ML env):
     .venv-ml/Scripts/python.exe -m pytest api/tests/test_similar_endpoint.py -v
@@ -38,12 +36,13 @@ def test_visual_axis(api) -> None:
     assert body["results"][0]["asin"] == "P2"  # image blend -> cos 0.9, highest non-self
 
 
-def test_bought_together_axis_ranks_by_graph(api) -> None:
+def test_bought_together_blends_comparable_graph_scores(api) -> None:
     body = api.get("/api/v1/similar/P1?axis=bought-together&search_all=true").json()
     assert body["axis"] == "bought-together"
-    # P3 shares graph axis 0 with P1 (co-purchase signal) despite unrelated
-    # text — the collaborative axis provably ranks by graph, not content
-    assert body["results"][0]["asin"] == "P3"
+    assert body["results"][0]["asin"] == "P2"
+    by_id = {r["asin"]: r for r in body["results"]}
+    assert by_id["P3"]["evidence"]["graph"] == 1
+    assert by_id["P3"]["score"] == 0.35
 
 
 def test_unknown_asin_404(api) -> None:
@@ -52,11 +51,11 @@ def test_unknown_asin_404(api) -> None:
     assert "unknown ASIN" in resp.json()["detail"]
 
 
-def test_missing_axis_vector_404(api) -> None:
+def test_missing_graph_falls_back_to_dense(api) -> None:
     # P4 is a partial point: no graph vector (like the dead-image 226)
     resp = api.get("/api/v1/similar/P4?axis=bought-together")
-    assert resp.status_code == 404
-    assert "no 'graph' vector" in resp.json()["detail"]
+    assert resp.status_code == 200
+    assert all("graph" not in p["evidence"] for p in resp.json()["results"])
 
 
 def test_filters_and_limit(api) -> None:

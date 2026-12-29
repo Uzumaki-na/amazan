@@ -14,11 +14,13 @@ from __future__ import annotations
 import numpy as np
 import polars as pl
 import pytest
-import torch
-from ranx import Qrels, Run, evaluate
 
-import offline.stages.evaluate as ev
-from offline.stages.evaluate import (
+torch = pytest.importorskip("torch")
+pytest.importorskip("ranx")
+from ranx import Qrels, Run, evaluate  # noqa: E402
+
+import offline.stages.evaluate as ev  # noqa: E402
+from offline.stages.evaluate import (  # noqa: E402
     _key_findings,
     _load_embedding_matrix,
     _topk_from_sims,

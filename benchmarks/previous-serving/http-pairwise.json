@@ -1,0 +1,127 @@
+{
+  "workload": "pairwise",
+  "options": {},
+  "protocol": "Loopback HTTP, closed loop. Distinct anchors with graph history, ten unseen partners each, seed 42",
+  "sample_sha256": "60c3399a13723e76fdcd3ff51be1c9d9005df5b4368ade314977aaae99b44bf0",
+  "tier": "k3s-gpu",
+  "startup_vram_bytes": 0.0,
+  "runs": [
+    {
+      "concurrency": 1,
+      "requests": 100,
+      "successes": 100,
+      "errors": {},
+      "successful_rps": 24.75,
+      "success_ms": {
+        "p50": 38.71,
+        "p95": 53.42,
+        "p99": 67.01
+      },
+      "stage_ms": {
+        "points": {
+          "p50": 11.87,
+          "p95": 17.67,
+          "p99": 21.39
+        },
+        "ann_queue": {
+          "p50": 0.12,
+          "p95": 0.34,
+          "p99": 0.42
+        },
+        "ann": {
+          "p50": 33.42,
+          "p95": 53.86,
+          "p99": 66.77
+        },
+        "hybrid": {
+          "p50": 31.47,
+          "p95": 45.41,
+          "p99": 60.46
+        },
+        "total": {
+          "p50": 35.56,
+          "p95": 50.09,
+          "p99": 63.89
+        }
+      }
+    },
+    {
+      "concurrency": 5,
+      "requests": 100,
+      "successes": 100,
+      "errors": {},
+      "successful_rps": 20.96,
+      "success_ms": {
+        "p50": 208.09,
+        "p95": 480.7,
+        "p99": 608.19
+      },
+      "stage_ms": {
+        "points": {
+          "p50": 80.23,
+          "p95": 224.76,
+          "p99": 267.71
+        },
+        "ann_queue": {
+          "p50": 45.32,
+          "p95": 192.42,
+          "p99": 299.44
+        },
+        "ann": {
+          "p50": 145.45,
+          "p95": 436.22,
+          "p99": 629.12
+        },
+        "hybrid": {
+          "p50": 169.02,
+          "p95": 424.94,
+          "p99": 481.75
+        },
+        "total": {
+          "p50": 198.15,
+          "p95": 469.65,
+          "p99": 599.45
+        }
+      }
+    },
+    {
+      "concurrency": 10,
+      "requests": 100,
+      "successes": 100,
+      "errors": {},
+      "successful_rps": 27.4,
+      "success_ms": {
+        "p50": 357.3,
+        "p95": 517.13,
+        "p99": 612.04
+      },
+      "stage_ms": {
+        "points": {
+          "p50": 124.5,
+          "p95": 243.43,
+          "p99": 276.27
+        },
+        "ann_queue": {
+          "p50": 163.54,
+          "p95": 386.51,
+          "p99": 452.45
+        },
+        "ann": {
+          "p50": 305.5,
+          "p95": 507.13,
+          "p99": 659.5
+        },
+        "hybrid": {
+          "p50": 267.12,
+          "p95": 443.73,
+          "p99": 533.95
+        },
+        "total": {
+          "p50": 334.08,
+          "p95": 505.47,
+          "p99": 604.71
+        }
+      }
+    }
+  ]
+}

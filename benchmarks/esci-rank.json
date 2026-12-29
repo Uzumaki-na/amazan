@@ -1,0 +1,50 @@
+{
+  "source_sha256": "4a735b693b4a424a6fc67f5be6e4c811495c488bbf66d02a602d308b2744263a",
+  "model_sha256": "abdf1f5123f7efbda46755d25abb7951c8babefd96e019563a3500262947dd05",
+  "catalog_sha256": "dbb8341f1f5cc15c238247d5be1c330fc4d39b1cd3179c40816f3ca8cdbeef19",
+  "sklearn": "1.9.0",
+  "protocol": "ESCI train, disjoint normalized queries. Judged pools only.",
+  "training_pairs": 95669,
+  "training_queries": 14682,
+  "counts": {
+    "excluded_ambiguous_ids": 1,
+    "us_pairs": 1818825,
+    "matched_pairs": 280263,
+    "matched_test_with_title": 65664,
+    "scored_pairs": 32744,
+    "queries": 4951,
+    "labels": [
+      {
+        "esci_label": "C",
+        "count": 1349
+      },
+      {
+        "esci_label": "E",
+        "count": 17306
+      },
+      {
+        "esci_label": "I",
+        "count": 4194
+      },
+      {
+        "esci_label": "S",
+        "count": 9895
+      }
+    ]
+  },
+  "results": {
+    "token_coverage": {
+      "ndcg@10": 0.8534109311126871,
+      "exact@1": 0.6804685922035952
+    },
+    "title_model": {
+      "ndcg@10": 0.8692574232063222,
+      "exact@1": 0.7160169662694406
+    },
+    "paired_ndcg_delta": 0.01584649209363374,
+    "ci95": [
+      0.011866513187128126,
+      0.019753947757129266
+    ]
+  }
+}

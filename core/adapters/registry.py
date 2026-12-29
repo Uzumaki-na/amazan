@@ -66,7 +66,7 @@ def build_container(
 def _build_gpu_ann(config: SharedConfig) -> ANNPort:
     from core.adapters.qdrant_ann import QdrantAnnAdapter
 
-    return QdrantAnnAdapter(config, embedded=False)
+    return QdrantAnnAdapter(config, embedded=False, raise_on_unavailable=True)
 
 
 def _build_gpu_encoder(config: SharedConfig) -> EncoderPort:
@@ -87,7 +87,7 @@ def _build_gpu_reranker(config: SharedConfig) -> RerankerPort:
 def _build_embedded_ann(config: SharedConfig) -> ANNPort:
     from core.adapters.qdrant_ann import QdrantAnnAdapter
 
-    return QdrantAnnAdapter(config, embedded=True)
+    return QdrantAnnAdapter(config, embedded=True, raise_on_unavailable=True)
 
 
 def _build_cpu_encoder(config: SharedConfig) -> EncoderPort:

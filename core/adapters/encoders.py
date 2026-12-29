@@ -34,14 +34,17 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+from collections import OrderedDict
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import numpy as np
 
+from core.adapters.batching import Batcher
 from core.adapters.model_files import local_hub_file, local_transformers_model
 from core.config import SharedConfig
 from core.ports.encoder import EncoderPort
+from core.timing import count, timed
 
 logger = logging.getLogger("amazan.encoder")
 
@@ -130,6 +133,11 @@ class MultimodalEncoder(EncoderPort):
             self._device, self._dtype = "cpu", "onnx"
         self._text_model = None
         self._image_model = None  # Story 3.4
+        self._batch = Batcher(16, name="encode")
+        # Queue compressed bytes. A single worker decodes one image at a time
+        # and batches the small, transformed tensors for CLIP.
+        self._image_batch = Batcher(8, max_waiting=16, name="image")
+        self._cache = OrderedDict()
         self._text_lock = asyncio.Lock()
         self._image_lock = asyncio.Lock()
 
@@ -257,6 +265,7 @@ class MultimodalEncoder(EncoderPort):
 
     # ── EncoderPort ──────────────────────────────────────────────────
 
+    @timed("encode")
     async def encode_text(self, text: str) -> list[float]:
         """Encode a free-text query into a 1024-d L2-normalized dense vector."""
         if not text or not text.strip():
@@ -264,7 +273,12 @@ class MultimodalEncoder(EncoderPort):
 
         model = await self._ensure_text_model()
 
-        dense = (await asyncio.to_thread(model.encode_texts, [text]))[0].astype(np.float32)
+        if text in self._cache:
+            count("encode_hits")
+            self._cache.move_to_end(text)
+            return self._cache[text].tolist()
+        count("encode_misses")
+        dense = (await self._batch.submit(model.encode_texts, [text]))[0].astype(np.float32)
         if dense.shape != (self._config.text_dense_dims,):
             raise RuntimeError(
                 f"text encoder returned {dense.shape}, expected ({self._config.text_dense_dims},)"
@@ -276,8 +290,12 @@ class MultimodalEncoder(EncoderPort):
             raise RuntimeError(f"text encoder produced degenerate vector norm: {norm!r}")
         if not math.isclose(norm, 1.0, rel_tol=0.01):
             dense = dense / norm
+        self._cache[text] = dense
+        if len(self._cache) > 512:
+            self._cache.popitem(last=False)
         return dense.tolist()
 
+    @timed("image")
     async def encode_image(self, image_bytes: bytes) -> list[float]:
         """Encode raw JPEG/PNG/WEBP bytes into a 512-d L2-normalized vector.
 
@@ -288,25 +306,43 @@ class MultimodalEncoder(EncoderPort):
         if not image_bytes:
             raise ValueError("image bytes must be non-empty")
 
-        model, transform = await self._ensure_image_model()
-
-        def _encode() -> np.ndarray:
-            import torch
-
-            img = _decode_image(image_bytes)
-            x = transform(img).unsqueeze(0).to(self._device)
-            if self._dtype == "fp16":
-                x = x.half()
-            with torch.no_grad():
-                feats = model.encode_image(x, normalize=True)
-            return feats[0].float().cpu().numpy()
-
-        vec = await asyncio.to_thread(_encode)
+        await self._ensure_image_model()
+        vec = (await self._image_batch.submit(self._encode_images, [image_bytes]))[0]
+        if isinstance(vec, ValueError):
+            raise vec
         if vec.shape != (self._config.image_dims,):
             raise RuntimeError(
                 f"image encoder returned {vec.shape}, expected ({self._config.image_dims},)"
             )
+        if not np.isfinite(vec).all():
+            raise RuntimeError("Image encoder produced non-finite values")
         return vec.tolist()
+
+    def _encode_images(self, images: list[bytes]) -> list[np.ndarray | ValueError]:
+        """Isolate decode failures so one bad upload never rejects its neighbors."""
+        import torch
+
+        model, transform = self._image_model
+        bad = {}
+        inputs = []
+        for i, data in enumerate(images):
+            try:
+                img = _decode_image(data)
+            except ValueError as exc:
+                bad[i] = ValueError(str(exc))
+                continue
+            with img:
+                inputs.append(transform(img))
+        if not inputs:
+            return list(bad.values())
+        with torch.inference_mode():
+            dtype = torch.float16 if self._dtype == "fp16" else torch.float32
+            x = torch.stack(inputs).to(device=self._device, dtype=dtype)
+            feats = model.encode_image(x, normalize=True).float().cpu().numpy()
+        if feats.shape != (len(inputs), self._config.image_dims):
+            raise RuntimeError(f"Unexpected CLIP batch shape {feats.shape}")
+        vectors = iter(feats)
+        return [bad[i] if i in bad else next(vectors) for i in range(len(images))]
 
 
 def _decode_image(image_bytes: bytes):

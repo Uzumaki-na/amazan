@@ -1,0 +1,10 @@
+{
+  "protocol": "Live full graph, seed 42, learned top 10, fixed-policy add-ons under USD 100",
+  "anchors": 50,
+  "categories_default": 4.36,
+  "categories_diverse": 9.36,
+  "three_item_bundles": 48,
+  "empty_bundles": 0,
+  "mean_items": 2.96,
+  "max_total_cents": 9757
+}

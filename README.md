@@ -1,14 +1,121 @@
-# amazan
+# Amazan
 
-Multimodal product search & recommendation demo — 1.36M Amazon products on a laptop.
+Search 1,356,431 products by text, image, or both on an RTX 4050 laptop. Explore substitutes and complementary products, inspect ranking evidence, and reproduce the results locally.
 
-Query by text or image, switch between similarity axes (Visual / Textual / Bought-together), get human-legible explanations. One laptop (RTX 4050 6GB), one command to start.
+## Explore a real model prediction
 
----
+Run `docker compose up --build --wait` and open [the trained example](http://127.0.0.1:8000/showcase/P00018?budget_cents=9000).
+Compare the top ten with the text-only order, then change the illustrative budget.
+[Browse 576 anchors](http://127.0.0.1:8000/showcase/anchors) across 18 categories.
+The [overview](http://127.0.0.1:8000/showcase) describes the features and model hashes.
 
-## Verified Benchmarks & Evaluation
+These are frozen outputs of the listwise model on the full graph. Public codes
+replace product IDs. Prices are synthetic. The comparison sorts the retained
+candidate pool by text similarity and does not measure held-out accuracy.
+Regenerate from the local compiled partner index with
+`python -m offline.stages.showcase`. The exporter checks graph, model and
+table hashes and excludes observed partners. [Evaluation](benchmarks/README.md)
+uses a separate training-only graph.
 
-- **Index & Corpus (`amazan-products`):** `1,356,431` products across `19` categories (`1,356,431` text `1024-d` + `1,356,205` image `512-d` + `1,356,431` graph `64-d` = `4,069,067` HNSW-indexed `float16` vectors in Qdrant, `status=green`, `7` segments, `4.04 GB` raw vectors / `5.7 GB` on-disk).
+## Try the backend
+
+[Azure student deployment notes](deploy/azure-student.md) cover the tested CPU limits, budget, and public release checks.
+
+Run `docker compose up --build --wait` and open [the examples](http://127.0.0.1:8000/demo)
+or [the API docs](http://127.0.0.1:8000/docs). Stop with `docker compose down`.
+The first build fetches dependencies. The separate /api/v1 sandbox runs offline on CPU with 12 synthetic
+products, in-memory Qdrant, SQLite FTS5 and a small graph. It uses title tokens and
+mean RGB colors. Upload images as base64. Remote URLs and trained partner models
+require the full service. No local catalog, credentials or model files enter the build.
+
+```bash
+curl 'http://127.0.0.1:8000/api/v1/similar/CAMERA01?axis=bought-together&unseen_only=true'
+curl 'http://127.0.0.1:8000/api/v1/bundle/CAMERA01?budget_cents=9000'
+```
+
+For a prepared full catalog, run `powershell -ExecutionPolicy Bypass -File scripts/local.ps1`.
+The launcher checks CUDA, starts the existing Minikube profile, waits for a populated collection,
+checks gRPC and starts the API on loopback port 8765. Use `-CheckOnly` to check the vector schema and report available indexes without
+loading the models or binding the API port. Add `-RequirePartners` to fail if the
+compiled index is missing or does not match the graph and checkpoint.
+See [the benchmark guide](benchmarks/README.md#compiled-partner-ranking) for optional indexes.
+
+## Shopping search
+
+Send `{"query":"waterproof hiking gloves","title_model":true}` to `POST /api/v1/search` to
+rank dense and lexical candidates with a small CPU model. It uses title terms, numbers,
+phrases and character overlap. It needs the local title index. The default stays unchanged.
+
+Amazon Science's [ESCI dataset](https://github.com/amazon-science/esci-data) supplied
+human judgments for 280,263 US query-product pairs in this catalog. In 4,951 mixed
+test pools, the [title model](benchmarks/esci-rank.json) ranked an exact match first
+**71.6%** of the time, compared with **68.0%** for word coverage. The
+[verified BGE reranker](benchmarks/esci.json) reached **76.2%** on those same pools. These are conditional
+ranking scores. The live API also has to retrieve the right candidates.
+
+## Discovery API
+
+An [optional category-specific index](benchmarks/README.md#adaptive-partner-ranking)
+improved nDCG@10 from 0.04369 to 0.04416 on 15,000 additional products. Wider
+retrieval alone achieved 0.04408 and the highest Recall@100 in this comparison.
+The original index remains the default.
+
+- `GET /api/v1/similar/B000EVU89I?axis=bought-together&partner_model=listwise` retrieves previously unseen partners from a compiled top-100 list. On 8,000 additional anchors this improved nDCG@10 by **18.4%** over pairwise ranking with the same exclusions. Two local HTTP runs at concurrency 10 measured **17.5x and 15.5x** the pairwise throughput for anchors with graph history. [Methods, uncertainty and limits](benchmarks/README.md#compiled-partner-ranking).
+
+- `GET /api/v1/similar/{asin}?axis=bought-together&learned=true&unseen_only=true` excludes previously observed partners of this anchor before ranking. This uses the local co-occurrence graph. It has no access to a shopper's history. See the [discovery benchmark](benchmarks/README.md#unseen-partner-discovery).
+- `GET /api/v1/similar/{asin}?axis=bought-together&learned=true&diversity=0.5` uses the optional pairwise model and discounts repeat categories. Set diversity from 0 to 1. The default keeps the original order.
+- `GET /api/v1/bundle/{asin}?budget_cents=10000&max_items=3` picks up to three add-ons from distinct leaf categories under an estimated $100. The anchor is excluded. Products require a usable price. Compatibility is unverified.
+
+For a known product name, try `{"query":"mechanical keyboard","title_lookup":true}` on `POST /api/v1/search`. This opt-in mode combines phrase search, BM25 and vector retrieval. On [240 fresh title fragments](benchmarks/fresh-lookup.json), it recovered the source product first in **74.6%** of queries and in the top ten in **95.8%**. The previous dense plus BM25 policy scored 53.3% and 87.5% on those same queries. The benchmark tests catalog lookup. See the [human-judged shopping benchmark](benchmarks/README.md#shopping-query-relevance) for a separate test of ranking.
+
+## Measured results
+
+[Pairwise ranking](benchmarks/ranking.json) improved nDCG@10 from 0.02873 to **0.03455** (+20.3%) and Recall@10 from 0.02702 to **0.03778** (+39.8%) on the same 2,000 queries. The model learns from validation pairs using train-only graph features. It remains opt-in. Test queries come from a historical holdout previously used for development.
+
+
+The current recommendation policy combines semantic retrieval, two-hop review co-occurrence and GraphSAGE scores within a shared model partition. On [2,000 test products](benchmarks/test.json) it improved nDCG@10 by **7.1% over two-hop retrieval** and preserved dense retrieval for cold starts.
+
+| Train-only retrieval | nDCG@10 | Recall@10 | Recall@100 |
+| --- | ---: | ---: | ---: |
+| Dense text | 0.01217 | 0.01518 | 0.04639 |
+| Two-hop graph | 0.02682 | 0.02345 | 0.10053 |
+| Hybrid without GraphSAGE | 0.02830 | 0.02543 | 0.11167 |
+| Hybrid | **0.02873** | **0.02702** | **0.12146** |
+
+The paired 95% interval for the hybrid gain over two-hop retrieval was [+0.00074, +0.00325]. The incremental effect of GraphSAGE was inconclusive on this split. These are offline partner rankings. The original development benchmark covered the combined held-out population before the validation/test subdivision.
+
+At concurrency 10, [distinct title fragments with rerank depth 8](benchmarks/http-unique-8.json)
+reached 357 ms p95. [Title lookup](benchmarks/http-unique-lookup.json) reached 589 ms p95
+and recovered the source product in the top ten on 295 of 300 probes overall.
+[Repeated text searches at default depth](benchmarks/http-repeated.json) reached
+598 ms p95. These local measurements include HTTP and Minikube. Full-catalog recall on general shopping queries remains unmeasured.
+
+**[Benchmark methods, reproduction and limitations](benchmarks/README.md)**
+
+## Run the prepared local stack
+
+On Windows with Docker running, the existing Minikube infrastructure, the populated Qdrant collection, local artifacts and the CUDA ML environment, run the following from the project root.
+
+```powershell
+.\scripts\local.ps1 -CheckOnly
+.\scripts\local.ps1
+```
+
+The launcher checks CUDA and both Qdrant transports, opens a loopback tunnel if needed, and starts the API on [localhost:8765](http://127.0.0.1:8765/docs). It preserves the existing collection. The server and its own tunnel stop together. The cluster stays available. See the prerequisites below for the underlying infrastructure.
+
+```powershell
+$base = "http://127.0.0.1:8765"
+Invoke-RestMethod "$base/api/v1/search" -Method Post -ContentType application/json -Body '{"query":"mechanical keyboard","lexical":true,"rerank_k":8}'
+Invoke-RestMethod "$base/api/v1/similar/B000EVU89I?axis=bought-together&limit=5"
+```
+
+The optional lexical index is built by `uv run python -m offline.stages.lexical`. Check `/health` for lexical and two-hop availability. See [the evaluation guide](benchmarks/README.md) for running the live smoke test.
+
+## Earlier index and retrieval experiments
+
+These historical measurements predate the new split and serving policy. The large artifacts linked here are local DVC outputs. The current portable reports are under [benchmarks](benchmarks/).
+
+- **Index & Corpus ([`amazan-live`](benchmarks/full-index.json)):** `1,356,431` products across `19` categories (`1,356,431` text `1024-d` + `1,356,205` image `512-d` + `1,356,431` graph `64-d` = `4,069,067` HNSW-indexed `float16` vectors in Qdrant, `status=green`, `8` segments, `4.04 GiB` raw vectors / ~`5.8 GiB` on-disk).
 - **HNSW Quality & Filter Speed ([`Data(amazan)/eval/hnsw_recall_bench.json`](Data(amazan)/eval/hnsw_recall_bench.json), 50 queries, `ef_search=256` vs exact brute-force):** mean **`recall@10 = 0.9920`** (`p10 1.00`, `min 0.90`, NFR `≥ 0.95` PASS); Qdrant warm `p50 10.69 ms` / `p95 64.95 ms`; cold `p50 98.60 ms` / `p95 442.78 ms`; `isBestSeller=true` exact count (`7,712`) **`99.43 ms`**.
 - **Retrieval Quality — User-Held-Out Leak-Free Split ([`Data(amazan)/eval/eval_report.md`](Data(amazan)/eval/eval_report.md), `2,000` sampled queries: `1,861` in-train, `139` cold-start; `train`-only GNN message passing, top-50 pool):**
   - `1. Lexical TF-IDF Baseline`: `0.0128` nDCG@10 | `0.0148` Recall@10 | `0.0245` MRR@10
@@ -61,14 +168,14 @@ kubectl -n amazan-infra get pods      # → all services Running
 ```powershell
 kubectl -n amazan-infra port-forward svc/minio 9000:9000
 kubectl -n amazan-infra port-forward svc/mlflow 5000:5000
-kubectl -n amazan-infra port-forward svc/qdrant 6333:6333
+kubectl -n amazan-infra port-forward svc/qdrant 6333:6333 6334:6334
 ```
 
 Each in its own terminal, or use `Start-Process` / `&` (PowerShell 7+):
 ```powershell
 Start-Process powershell -ArgumentList "-NoExit kubectl -n amazan-infra port-forward svc/minio 9000:9000"
 Start-Process powershell -ArgumentList "-NoExit kubectl -n amazan-infra port-forward svc/mlflow 5000:5000"
-Start-Process powershell -ArgumentList "-NoExit kubectl -n amazan-infra port-forward svc/qdrant 6333:6333"
+Start-Process powershell -ArgumentList "-NoExit kubectl -n amazan-infra port-forward svc/qdrant 6333:6333 6334:6334"
 ```
 
 ### 4. Access dashboards
@@ -94,7 +201,7 @@ kubectl -n amazan-infra port-forward svc/minio-console 9001:9001
 ┌──────────┐     ┌──────────┐     ┌──────────┐
 │  api/    │     │ offline/ │     │  web/    │
 │ FastAPI  │     │ KFP+DVC  │     │ React    │
-│ 6 ports  │     │ 10 stages│     │ SPA      │
+│ 6 ports  │     │ 14 stages│     │ SPA      │
 └────┬─────┘     └────┬─────┘     └────┬─────┘
      │                │                │
      └──────┬─────────┴──────┬─────────┘
@@ -263,7 +370,7 @@ Credentials come from `.env` (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`). Por
 # Default (light) env
 uv sync
 uv run ruff check .
-uv run pytest                                  # light config and registry tests
+uv run pytest                                  # CPU and embedded Qdrant tests
 uv run python -m core.config.verify_env
 
 # ML env — always via explicit path, never `uv run`
@@ -273,12 +380,11 @@ uv run python -m core.config.verify_env
 $env:DEPLOYMENT_TIER="cpu"; .venv-ml\Scripts\python.exe -m uvicorn api.main:app --port 8000
 ```
 
-The root pytest command defaults to the light suite. Pass the ML suite paths
-explicitly with `.venv-ml` to run the API, encoder, reranker, and evaluation tests.
+Pytest discovers core, API and offline tests from the root. The light environment skips tests requiring model weights and optional ML libraries. Run the same command under `.venv-ml` for the full suite.
 
 ---
 
-## Offline Pipeline (DVC — 10 stages)
+## Offline Pipeline (DVC — 14 stages)
 
 `dvc.yaml` is the contract. Light stages run with `uv run`, ML stages with `.venv-ml`:
 
@@ -289,6 +395,9 @@ explicitly with `.venv-ml` to run the API, encoder, reranker, and evaluation tes
 | 2.4a | `embed_text` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/embed_text.py` | `Data(amazan)/embeddings/text.parquet` (1024-d BGE-M3) |
 | 2.4b | `embed_images` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/embed_images.py` | `Data(amazan)/embeddings/image.parquet` (512-d CLIP) + `dead_images.log` (226 partial) |
 | 2.3 | `bought_together_edges` | light | `uv run python -u offline/stages/bought_together_edges.py` | `Data(amazan)/graph/bought-together-edges.parquet` + `.schema.json` |
+| Local | `validation_split` | light | `uv run python -m offline.stages.validation_split` | train, validation and test in `edges-v2.parquet` |
+| Local | `neighbors@train`, `neighbors@full` | light | `uv run python -m offline.stages.neighbors --split train` then repeat with `full` | compact graph indexes |
+| Local | `lexical` | light | `uv run python -m offline.stages.lexical` | SQLite FTS5 title index |
 | 2.5a | `train_gnn` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/train_gnn.py` | `Data(amazan)/models/gnn-product-encoder/{model.pt,metrics.json}` |
 | 2.5b | `embed_graph` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/train_gnn.py --embed` | `Data(amazan)/embeddings/graph.parquet` (64-d) |
 | 2.5c | `embed_graph_train_only` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/train_gnn.py --embed-train-only` | `Data(amazan)/embeddings/graph_train_only.parquet` (leak-free eval) |
@@ -307,7 +416,7 @@ uv run dvc repro <stage>     # single stage, e.g. `uv run dvc repro evaluate`
 uv run dvc push / uv run dvc pull   # sync with s3://amazan-data
 ```
 
-> `build_index` needs `kubectl -n amazan-infra port-forward svc/qdrant 6333:6333` (+ `6334:6334` gRPC) first. It drop+recreates the collection — idempotent.
+> Before rebuilding, set `AMAZAN_BUILD_COLLECTION` to a fresh name. The builder refuses to overwrite an existing collection. See [safe index replacement](benchmarks/README.md#safe-index-replacement).
 
 ---
 
@@ -317,8 +426,8 @@ uv run dvc push / uv run dvc pull   # sync with s3://amazan-data
 |----------|------|-----------|
 | `GET /health` | `api/main.py` | tier, per-adapter readiness (`loaded_gpu_fp16`…), `vram_bytes`, adapter classes |
 | `GET /metrics` | `api/metrics.py` + instrumentator | `amazan_vram_bytes` gauge, `amazan_api_request_seconds` histogram, default HTTP metrics |
-| `POST /api/v1/search` | `api/routers/search.py` | text → BGE-M3 → `text_dense` ANN → rerank top-k → confidence gate (`found` vs 8-item `shortlist`); image → CLIP → `image` ANN, no rerank (text cross-encoder can't score images); text wins if both given |
-| `GET /api/v1/similar/{asin}?axis=` | `api/routers/similar.py` | `textual`→`text_dense`, `visual`→`image`, `bought-together`→`graph`; no rerank; default same-`category_id` scope (`search_all=true` disables); self excluded; `similar_link` recursion |
+| `POST /api/v1/search` | `api/routers/search.py` | Text with optional BM25 and reranking budget, image similarity, or weighted joint search |
+| `GET /api/v1/similar/{asin}?axis=` | `api/routers/similar.py` | Textual and visual default to same category. Bought-together searches across categories. Explicit filters and sort survive recursion. |
 | `GET /api/v1/explain/{asin}?anchor_asin=&axis=` | `api/routers/explain.py` | category match, budget fit, graph-cosine, visual-cosine, rerank logit, axis-led one-line summary; `same_brand` always null (no brand column) |
 
 Schemas: `api/schemas.py` (`SearchRequest`, `ProductOut`, `SimilarParams`, `ExplainResponse`, `SortKey`, `SimilarAxis`). DI boundary: `api/deps.py` (routers depend on ports, never adapter classes). Tier wiring: `core/adapters/registry.py` (`build_container`) — GPU = server Qdrant + cuda fp16 + rerank top-50, CPU = embedded Qdrant + cpu fp32 + top-20 (+ `onnx` backend via `SERVING_BACKEND=onnx`).
