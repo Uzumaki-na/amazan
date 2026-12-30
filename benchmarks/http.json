@@ -1,0 +1,62 @@
+{
+  "protocol": "Loopback HTTP, closed loop, 20 repeated text queries after one warm pass, default top_k=50",
+  "tier": "k3s-gpu",
+  "startup_vram_bytes": 2625634304.0,
+  "runs": [
+    {
+      "concurrency": 1,
+      "requests": 100,
+      "errors": {},
+      "successful_rps": 6.21,
+      "success_ms": {
+        "p50": 160.42,
+        "p95": 194.26,
+        "p99": 203.65
+      }
+    },
+    {
+      "concurrency": 5,
+      "requests": 100,
+      "errors": {},
+      "successful_rps": 6.9,
+      "success_ms": {
+        "p50": 674.93,
+        "p95": 905.24,
+        "p99": 938.7
+      }
+    },
+    {
+      "concurrency": 10,
+      "requests": 100,
+      "errors": {},
+      "successful_rps": 6.75,
+      "success_ms": {
+        "p50": 1458.37,
+        "p95": 1584.08,
+        "p99": 1603.16
+      }
+    },
+    {
+      "concurrency": 25,
+      "requests": 100,
+      "errors": {},
+      "successful_rps": 6.81,
+      "success_ms": {
+        "p50": 3511.31,
+        "p95": 3851.11,
+        "p99": 3913.12
+      }
+    },
+    {
+      "concurrency": 50,
+      "requests": 100,
+      "errors": {},
+      "successful_rps": 6.55,
+      "success_ms": {
+        "p50": 7093.97,
+        "p95": 7641.82,
+        "p99": 8099.73
+      }
+    }
+  ]
+}

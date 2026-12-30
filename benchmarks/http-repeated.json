@@ -1,0 +1,231 @@
+{
+  "workload": "repeated",
+  "options": {},
+  "protocol": "Loopback HTTP, closed loop. 20 repeated text queries after one warm pass",
+  "sample_sha256": "3c75cb3a1f16f099f7a122e6da1f382e81cdf7782ab7b1bb79c625bc0b0aac32",
+  "tier": "k3s-gpu",
+  "startup_vram_bytes": 0.0,
+  "runs": [
+    {
+      "concurrency": 1,
+      "requests": 100,
+      "successes": 100,
+      "errors": {},
+      "successful_rps": 41.28,
+      "success_ms": {
+        "p50": 19.69,
+        "p95": 47.33,
+        "p99": 61.12
+      },
+      "stage_ms": {
+        "encode": {
+          "p50": 0.07,
+          "p95": 0.11,
+          "p99": 0.13
+        },
+        "ann_queue": {
+          "p50": 0.05,
+          "p95": 0.08,
+          "p99": 0.11
+        },
+        "ann": {
+          "p50": 14.37,
+          "p95": 41.66,
+          "p99": 53.2
+        },
+        "rerank": {
+          "p50": 0.16,
+          "p95": 0.32,
+          "p99": 0.37
+        },
+        "total": {
+          "p50": 16.03,
+          "p95": 43.42,
+          "p99": 55.39
+        }
+      },
+      "gpu": {
+        "samples": 12,
+        "device_memory_peak_mib": 5578,
+        "mean_gpu_utilization_pct": 7.5
+      }
+    },
+    {
+      "concurrency": 5,
+      "requests": 100,
+      "successes": 100,
+      "errors": {},
+      "successful_rps": 30.7,
+      "success_ms": {
+        "p50": 168.59,
+        "p95": 290.24,
+        "p99": 306.58
+      },
+      "stage_ms": {
+        "encode": {
+          "p50": 0.07,
+          "p95": 0.12,
+          "p99": 0.14
+        },
+        "ann_queue": {
+          "p50": 59.52,
+          "p95": 161.83,
+          "p99": 177.39
+        },
+        "ann": {
+          "p50": 158.7,
+          "p95": 272.83,
+          "p99": 291.26
+        },
+        "rerank": {
+          "p50": 0.25,
+          "p95": 0.81,
+          "p99": 0.94
+        },
+        "total": {
+          "p50": 161.04,
+          "p95": 276.24,
+          "p99": 294.14
+        }
+      },
+      "gpu": {
+        "samples": 16,
+        "device_memory_peak_mib": 5578,
+        "mean_gpu_utilization_pct": 0.0
+      }
+    },
+    {
+      "concurrency": 10,
+      "requests": 100,
+      "successes": 100,
+      "errors": {},
+      "successful_rps": 25.67,
+      "success_ms": {
+        "p50": 391.24,
+        "p95": 597.7,
+        "p99": 690.3
+      },
+      "stage_ms": {
+        "encode": {
+          "p50": 0.06,
+          "p95": 0.1,
+          "p99": 0.14
+        },
+        "ann_queue": {
+          "p50": 225.83,
+          "p95": 388.01,
+          "p99": 469.47
+        },
+        "ann": {
+          "p50": 367.17,
+          "p95": 579.97,
+          "p99": 664.89
+        },
+        "rerank": {
+          "p50": 0.28,
+          "p95": 0.79,
+          "p99": 0.9
+        },
+        "total": {
+          "p50": 370.51,
+          "p95": 583.83,
+          "p99": 667.27
+        }
+      },
+      "gpu": {
+        "samples": 19,
+        "device_memory_peak_mib": 5578,
+        "mean_gpu_utilization_pct": 0.0
+      }
+    },
+    {
+      "concurrency": 25,
+      "requests": 100,
+      "successes": 100,
+      "errors": {},
+      "successful_rps": 35.59,
+      "success_ms": {
+        "p50": 608.92,
+        "p95": 891.89,
+        "p99": 900.49
+      },
+      "stage_ms": {
+        "encode": {
+          "p50": 0.04,
+          "p95": 0.07,
+          "p99": 0.1
+        },
+        "ann_queue": {
+          "p50": 493.34,
+          "p95": 773.45,
+          "p99": 778.97
+        },
+        "ann": {
+          "p50": 586.08,
+          "p95": 872.77,
+          "p99": 883.42
+        },
+        "rerank": {
+          "p50": 0.26,
+          "p95": 0.66,
+          "p99": 1.09
+        },
+        "total": {
+          "p50": 589.02,
+          "p95": 875.77,
+          "p99": 886.11
+        }
+      },
+      "gpu": {
+        "samples": 13,
+        "device_memory_peak_mib": 5578,
+        "mean_gpu_utilization_pct": 0.0
+      }
+    },
+    {
+      "concurrency": 50,
+      "requests": 100,
+      "successes": 100,
+      "errors": {},
+      "successful_rps": 29.53,
+      "success_ms": {
+        "p50": 1391.36,
+        "p95": 1900.7,
+        "p99": 1992.34
+      },
+      "stage_ms": {
+        "encode": {
+          "p50": 0.04,
+          "p95": 0.07,
+          "p99": 0.09
+        },
+        "ann_queue": {
+          "p50": 991.64,
+          "p95": 1783.8,
+          "p99": 1797.0
+        },
+        "ann": {
+          "p50": 1178.71,
+          "p95": 1882.1,
+          "p99": 1982.04
+        },
+        "rerank": {
+          "p50": 0.29,
+          "p95": 0.8,
+          "p99": 1.05
+        },
+        "total": {
+          "p50": 1218.33,
+          "p95": 1887.22,
+          "p99": 1983.83
+        }
+      },
+      "gpu": {
+        "samples": 17,
+        "device_memory_peak_mib": 5578,
+        "mean_gpu_utilization_pct": 0.0
+      }
+    }
+  ],
+  "gpu_sampling": "Device 0, 200 ms nvidia-smi, includes other processes"
+}

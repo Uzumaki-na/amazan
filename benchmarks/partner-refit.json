@@ -1,0 +1,37 @@
+{
+  "model_sha256": "f13946d919e1751b515bed67242011454e4b031205098956fb37abd939616be8",
+  "identical_state": true,
+  "max_absolute_error": {
+    "losses": 0.0,
+    "mean": 0.0,
+    "scale": 0.0,
+    "parameters": 0.0
+  },
+  "absolute_tolerance": 1e-05,
+  "reviews": {
+    "Appliances.parquet": "9446add3ad36ed784905e263ba3e9e810901ab37faec94935842e25727f7beeb",
+    "Arts_Crafts_and_Sewing.parquet": "e335f2a3be4dad3220d9eaa99d7426e381829c653149edc8b3a288dd4d2665a8",
+    "Automotive.parquet": "5201d2e2b16d6895830527ddfb9a76d08ab80c5e5bd59d93f277739eb3881004",
+    "Baby_Products.parquet": "d6ae2c7429ee04dae81e571ace70f1ce3bed39324d68e94b0d2d8ac008d8c342",
+    "Beauty_and_Personal_Care.parquet": "8b043077aa6c0ab1939aaaa70dd7a473d626c6d9a966d4219360f906692bd452",
+    "Cell_Phones_and_Accessories.parquet": "ad01c8261f49eab6494766dbc3bf0682ff7f1ae35ce13793918d472210e47dc9",
+    "Clothing_Shoes_and_Jewelry.parquet": "4b938fdad775f1118e3cbdfdb78e9359e932ee737741fb8413b3984ed5dda2c2",
+    "Electronics.parquet": "2b91b3e0239d787b917695cb308b1d7f84d481bf6b14ed85a19b31942c3dfc1e",
+    "Gift_Cards.parquet": "9c230f9edd5da2d5d72b9142d60488b3dfac7a77505bf29b32b9f26d6a1095ca",
+    "Health_and_Household.parquet": "787c09f2fd3e2ebf9568c48e5b4c3ee7c3c0abd9b76d993c93e3c2bc67c7479a",
+    "Home_and_Kitchen.parquet": "c6ca368c976a490b29a1442791d10b9bd5e71fecd33717dae5570bbf184b7e7f",
+    "Industrial_and_Scientific.parquet": "3a2e6ca8110fba2f8239cdeb25bdc6cf19cdacf63d59cba16636cd4b87b2a3a0",
+    "Office_Products.parquet": "314c442a93ed281333e18e3ab8dba9d5ffa565b2484c5fd39b36639e59ea97a0",
+    "Patio_Lawn_and_Garden.parquet": "7717865f6f9cf9a90a59296bd5c692e04c4da3e12b261b738580b0416d4bd486",
+    "Pet_Supplies.parquet": "ae2373d9dfab30cf6196628fa7fb2d90da6a0a1235eae0ffeabc514acc0d8eb2",
+    "Sports_and_Outdoors.parquet": "5607b0d585e39fb7153324c7be67df4f4c9cdb5063190d39021af3eb0cf91706",
+    "Tools_and_Home_Improvement.parquet": "bf8450280125a325d84db04bb889735fbfe95b0929b186841f58df03c807a0d7",
+    "Toys_and_Games.parquet": "56482cb0cf700a69db236db4d766255f8fff126de8b531f8e5f72eca589ccd13",
+    "Video_Games.parquet": "31ec43e74df3a029e56d01e364a2e02857ef627e4a9a24a8b51ac0e36bebeb7b"
+  },
+  "device": "NVIDIA GeForce RTX 4050 Laptop GPU",
+  "torch": "2.13.0+cu126",
+  "polars": "1.43.2",
+  "seconds": 92.48,
+  "peak_allocated_mib": 781.5
+}

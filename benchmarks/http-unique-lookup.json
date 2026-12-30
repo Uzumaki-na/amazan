@@ -1,0 +1,175 @@
+{
+  "workload": "unique",
+  "options": {
+    "title_lookup": true
+  },
+  "protocol": "Loopback HTTP, closed loop. Distinct five-token title fragments. Known-item retrieval only.",
+  "sample_sha256": "a0eee3aaec04e3ed1d8e2cf3e8b21b0b9b73c0ad230fc40728a23efcc21b6c6a",
+  "tier": "k3s-gpu",
+  "startup_vram_bytes": 1163919360.0,
+  "runs": [
+    {
+      "concurrency": 1,
+      "requests": 100,
+      "successes": 100,
+      "errors": {},
+      "successful_rps": 25.14,
+      "success_ms": {
+        "p50": 35.68,
+        "p95": 59.15,
+        "p99": 74.48
+      },
+      "stage_ms": {
+        "encode_queue": {
+          "p50": 0.01,
+          "p95": 0.02,
+          "p99": 0.03
+        },
+        "encode": {
+          "p50": 10.84,
+          "p95": 14.64,
+          "p99": 18.44
+        },
+        "ann_queue": {
+          "p50": 0.13,
+          "p95": 0.23,
+          "p99": 0.27
+        },
+        "ann": {
+          "p50": 15.98,
+          "p95": 23.81,
+          "p99": 27.58
+        },
+        "title_search": {
+          "p50": 20.05,
+          "p95": 43.85,
+          "p99": 59.41
+        },
+        "total": {
+          "p50": 32.49,
+          "p95": 56.11,
+          "p99": 71.43
+        }
+      },
+      "known_item": {
+        "hit_at_1": 0.82,
+        "hit_at_10": 1.0,
+        "mrr_at_10": 0.884
+      },
+      "gpu": {
+        "samples": 19,
+        "device_memory_peak_mib": 4130,
+        "mean_gpu_utilization_pct": 20.74
+      }
+    },
+    {
+      "concurrency": 5,
+      "requests": 100,
+      "successes": 100,
+      "errors": {},
+      "successful_rps": 34.13,
+      "success_ms": {
+        "p50": 121.88,
+        "p95": 221.09,
+        "p99": 251.78
+      },
+      "stage_ms": {
+        "encode_queue": {
+          "p50": 10.32,
+          "p95": 20.15,
+          "p99": 29.38
+        },
+        "encode": {
+          "p50": 34.5,
+          "p95": 55.76,
+          "p99": 109.98
+        },
+        "ann_queue": {
+          "p50": 81.36,
+          "p95": 161.5,
+          "p99": 173.44
+        },
+        "ann": {
+          "p50": 148.78,
+          "p95": 268.43,
+          "p99": 298.59
+        },
+        "title_search": {
+          "p50": 86.02,
+          "p95": 161.06,
+          "p99": 196.9
+        },
+        "total": {
+          "p50": 117.01,
+          "p95": 215.05,
+          "p99": 234.73
+        }
+      },
+      "known_item": {
+        "hit_at_1": 0.76,
+        "hit_at_10": 0.98,
+        "mrr_at_10": 0.8515952380952381
+      },
+      "gpu": {
+        "samples": 14,
+        "device_memory_peak_mib": 4240,
+        "mean_gpu_utilization_pct": 23.07
+      }
+    },
+    {
+      "concurrency": 10,
+      "requests": 100,
+      "successes": 100,
+      "errors": {},
+      "successful_rps": 29.2,
+      "success_ms": {
+        "p50": 314.43,
+        "p95": 589.35,
+        "p99": 626.83
+      },
+      "stage_ms": {
+        "encode_queue": {
+          "p50": 11.46,
+          "p95": 27.75,
+          "p99": 38.74
+        },
+        "encode": {
+          "p50": 37.94,
+          "p95": 78.05,
+          "p99": 81.47
+        },
+        "ann_queue": {
+          "p50": 341.95,
+          "p95": 798.61,
+          "p99": 971.53
+        },
+        "ann": {
+          "p50": 442.77,
+          "p95": 927.35,
+          "p99": 1099.1
+        },
+        "title_search": {
+          "p50": 256.31,
+          "p95": 555.66,
+          "p99": 580.19
+        },
+        "total": {
+          "p50": 303.34,
+          "p95": 583.29,
+          "p99": 618.26
+        }
+      },
+      "known_item": {
+        "hit_at_1": 0.78,
+        "hit_at_10": 0.97,
+        "mrr_at_10": 0.8516190476190476
+      },
+      "gpu": {
+        "samples": 17,
+        "device_memory_peak_mib": 4352,
+        "mean_gpu_utilization_pct": 22.59
+      }
+    }
+  ],
+  "gpu_sampling": "Device 0, 200 ms nvidia-smi, includes other processes"
+}

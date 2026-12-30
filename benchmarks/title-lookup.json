@@ -1,0 +1,16 @@
+{
+  "protocol": "First five alphanumeric title tokens, seed 42, source ASIN only",
+  "queries": 280,
+  "review_queries": 300,
+  "candidates": 3452,
+  "0": {
+    "hit@1": 0.4035714285714286,
+    "hit@10": 0.7607142857142857,
+    "ndcg@10": 0.5763668488695575
+  },
+  "lexical": {
+    "hit@1": 0.5892857142857143,
+    "hit@10": 0.8857142857142857,
+    "ndcg@10": 0.7429899677390903
+  }
+}

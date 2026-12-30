@@ -1,0 +1,21 @@
+{
+  "category": "1140",
+  "device": "NVIDIA GeForce RTX 4050 Laptop GPU",
+  "epochs": 200,
+  "metrics": {
+    "nodes": 17391,
+    "train_edges": 59942,
+    "validation_edges": 7780,
+    "low_support": false,
+    "final_loss": 0.42516762018203735,
+    "val_recall_at_10": 0.015681233933161953,
+    "train_minutes": 0.091,
+    "peak_vram_gb": 0.388
+  },
+  "directed_queries": 15560,
+  "unique_queries": 2460,
+  "reference_recall": 0.015552699228791773,
+  "optimized_recall": 0.015552699228791773,
+  "reference_median_ms": 21.177,
+  "optimized_median_ms": 3.932
+}

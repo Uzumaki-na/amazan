@@ -6,7 +6,7 @@ from typing import Any, Literal, Self
 
 import yaml
 from dotenv import dotenv_values
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _ENV_FILE = Path(__file__).resolve().parent / ".env"
@@ -76,16 +76,24 @@ class SharedConfig(BaseSettings):
 
     # ── Qdrant static config (from YAML, rarely overridden) ────
     qdrant_collection: str = "amazan-products"
+    qdrant_graph_collection: str = ""
     text_dense_dims: int = 1024
     image_dims: int = 512
     graph_dims: int = 64
+    # Limit heavy ANN queries separately from inexpensive key lookups.
+    # Disabled for deployments without a measured concurrency limit.
+    qdrant_max_searches: int = Field(default=0, ge=0, le=256)
+    qdrant_max_waiting: int = Field(default=128, ge=0, le=4096)
     hnsw_m: int = 16
     hnsw_ef_construction: int = 200
     hnsw_ef_search: int = 256
 
     # ── Search defaults ─────────────────────────────────────────
     default_axis: str = "textual"
-    confidence_threshold: float = 0.65
+    confidence_threshold: float = Field(default=0.65, ge=0, le=1)
+    image_threshold: float | None = Field(default=None, ge=0, le=1)
+    joint_threshold: float | None = Field(default=None, ge=0, le=1)
+    rerank_cache_size: int = Field(default=8192, ge=0, le=100_000)
     rerank_top_k: int = 50
     rerank_top_k_cpu: int = 20
 
@@ -114,7 +122,7 @@ class SharedConfig(BaseSettings):
             ),
             qdrant_embedded_path=override("QDRANT_EMBEDDED_PATH", q.get("embedded_path", "")),
             api_warmup=override("API_WARMUP", raw.get("api", {}).get("warmup", "all")),
-            qdrant_collection=q.get("collection", "amazan-products"),
+            qdrant_collection=override("QDRANT_COLLECTION", q.get("collection", "amazan-products")),
             text_dense_dims=q.get("vectors", {}).get("text_dense", {}).get("dims", 1024),
             image_dims=q.get("vectors", {}).get("image", {}).get("dims", 512),
             graph_dims=q.get("vectors", {}).get("graph", {}).get("dims", 64),
@@ -123,6 +131,9 @@ class SharedConfig(BaseSettings):
             hnsw_ef_search=q.get("hnsw", {}).get("ef_search", 256),
             default_axis=s.get("default_axis", "textual"),
             confidence_threshold=s.get("confidence_threshold", 0.65),
+            image_threshold=s.get("image_threshold"),
+            joint_threshold=s.get("joint_threshold"),
+            rerank_cache_size=override("RERANK_CACHE_SIZE", str(s.get("rerank_cache_size", 8192))),
             rerank_top_k=s.get("rerank_top_k", 50),
             rerank_top_k_cpu=s.get("rerank_top_k_cpu", 20),
         )

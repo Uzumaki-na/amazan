@@ -1,0 +1,97 @@
+{
+  "workload": "listwise",
+  "options": {},
+  "protocol": "Loopback HTTP, closed loop. Distinct anchors with graph history, ten unseen partners each, seed 42",
+  "sample_sha256": "60c3399a13723e76fdcd3ff51be1c9d9005df5b4368ade314977aaae99b44bf0",
+  "tier": "k3s-gpu",
+  "startup_vram_bytes": 0.0,
+  "runs": [
+    {
+      "concurrency": 1,
+      "requests": 100,
+      "successes": 100,
+      "errors": {},
+      "successful_rps": 32.63,
+      "success_ms": {
+        "p50": 26.99,
+        "p95": 53.65,
+        "p99": 60.3
+      },
+      "stage_ms": {
+        "points": {
+          "p50": 21.69,
+          "p95": 45.27,
+          "p99": 52.18
+        },
+        "listwise": {
+          "p50": 22.41,
+          "p95": 47.4,
+          "p99": 54.46
+        },
+        "total": {
+          "p50": 23.52,
+          "p95": 48.6,
+          "p99": 55.78
+        }
+      }
+    },
+    {
+      "concurrency": 5,
+      "requests": 100,
+      "successes": 100,
+      "errors": {},
+      "successful_rps": 164.85,
+      "success_ms": {
+        "p50": 26.25,
+        "p95": 55.68,
+        "p99": 63.87
+      },
+      "stage_ms": {
+        "points": {
+          "p50": 18.65,
+          "p95": 38.46,
+          "p99": 49.5
+        },
+        "listwise": {
+          "p50": 19.36,
+          "p95": 39.05,
+          "p99": 50.2
+        },
+        "total": {
+          "p50": 21.4,
+          "p95": 43.73,
+          "p99": 52.53
+        }
+      }
+    },
+    {
+      "concurrency": 10,
+      "requests": 100,
+      "successes": 100,
+      "errors": {},
+      "successful_rps": 200.11,
+      "success_ms": {
+        "p50": 47.0,
+        "p95": 72.05,
+        "p99": 87.83
+      },
+      "stage_ms": {
+        "points": {
+          "p50": 22.74,
+          "p95": 44.16,
+          "p99": 49.74
+        },
+        "listwise": {
+          "p50": 23.49,
+          "p95": 44.76,
+          "p99": 50.26
+        },
+        "total": {
+          "p50": 30.58,
+          "p95": 49.05,
+          "p99": 54.74
+        }
+      }
+    }
+  ]
+}

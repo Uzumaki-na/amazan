@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from enum import Enum
+from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class SortKey(str, Enum):
@@ -32,13 +33,27 @@ AXIS_VECTOR_NAME = {
 }
 
 
-class SearchRequest(BaseModel):
+class ValidFilters(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, allow_inf_nan=False)
+    price_min: float | None = Field(default=None, ge=0)
+    price_max: float | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def _range(self):
+        if (
+            self.price_min is not None
+            and self.price_max is not None
+            and self.price_min > self.price_max
+        ):
+            raise ValueError("price_min exceeds price_max")
+        return self
+
+
+class SearchRequest(ValidFilters):
     """POST /api/v1/search body (text form 3.6; image form 3.7 — FR-1.2).
 
-    Provide exactly one primary input: `query` (text — preferred when both
-    text and image are given, per UX-DRs), `image` (base64-encoded
-    JPEG/PNG/WEBP bytes), or `image_url` (fetched server-side, 15s timeout).
-
+    Supply text, one image (base64 or URL), or both text and one image.
+    Joint search blends cosine similarities using image_weight.
     Filters are applied pre-rerank (at the ANN stage); sort is applied to the
     final ranked list. All fields are optional except the input triage rule.
     """
@@ -55,15 +70,47 @@ class SearchRequest(BaseModel):
     category_id: int | list[int] | None = Field(
         default=None, description="Restrict to one category or several (match-any)"
     )
-    price_min: float | None = Field(default=None, ge=0)
-    price_max: float | None = Field(default=None, ge=0)
     min_stars: float | None = Field(default=None, ge=0, le=5)
     isBestSeller: bool | None = None
     sort: SortKey = SortKey.similarity
+    title_model: bool = Field(
+        default=False, description="Rank dense and lexical results with ESCI title trees"
+    )
+    title_lookup: bool = Field(
+        default=False,
+        description="Prioritize matching title phrases without cross-encoder reranking",
+    )
+    lexical: bool = Field(default=False, description="Merge BM25 title matches into text retrieval")
+    rerank_k: int | None = Field(
+        default=None, ge=0, le=100, description="Text-only reranking budget. Zero skips reranking."
+    )
+    image_weight: float | None = Field(
+        default=None, gt=0, lt=1, description="Joint search only. Defaults to 0.5"
+    )
     top_k: int = Field(default=50, ge=1, le=100, description="Candidate pool size")
 
     @model_validator(mode="after")
     def _require_one_input(self) -> "SearchRequest":
+        if self.image is not None and self.image_url is not None:
+            raise ValueError("Choose image or image_url")
+        if self.image == "" or self.image_url == "":
+            raise ValueError("Image input cannot be empty")
+        if self.title_model and (
+            self.title_lookup or not self.query or self.image or self.image_url or self.rerank_k
+        ):
+            raise ValueError(
+                "title_model requires text alone, no title_lookup or positive rerank budget"
+            )
+        if self.title_lookup and (not self.query or self.image or self.image_url or self.rerank_k):
+            raise ValueError("title_lookup requires text alone and no positive rerank budget")
+        if self.lexical and (not self.query or self.image or self.image_url):
+            raise ValueError("lexical is only available for text search")
+        if self.category_id == []:
+            raise ValueError("Empty category list")
+        if self.rerank_k is not None and (not self.query or self.image or self.image_url):
+            raise ValueError("rerank_k is only available for text search")
+        if self.image_weight is not None and not (self.query and (self.image or self.image_url)):
+            raise ValueError("image_weight requires both text and an image")
         if not (self.query or self.image or self.image_url):
             raise ValueError("one of 'query', 'image', or 'image_url' is required")
         return self
@@ -86,6 +133,7 @@ class ProductOut(BaseModel):
     reviews: int | None = None
     is_best_seller: bool | None = None
     bought_in_last_month: int | None = None
+    evidence: dict[str, float] | None = None
     similar_link: str | None = Field(
         default=None,
         description="Recursive /similar navigation URL (FR-2.3); null on /search",
@@ -98,15 +146,22 @@ class SearchResponse(BaseModel):
     found: ProductOut | None = Field(
         default=None, description="Top-1 match; None when confidence is below threshold"
     )
-    confidence: float = Field(ge=0.0, le=1.0)
+    confidence: float = Field(
+        ge=0.0, le=1.0, description="Winner retrieval similarity, not a calibrated probability"
+    )
     shortlist: list[ProductOut] = Field(
         default_factory=list, description="Disambiguation candidates when below threshold"
     )
     similar: list[ProductOut] = Field(default_factory=list)
     total: int = Field(description="Candidate count before rerank")
+    degraded: list[Literal["reranker"]] = Field(
+        default_factory=list,
+        exclude_if=lambda v: not v,
+        description="Unavailable optional stages skipped during search",
+    )
 
 
-class SimilarParams(BaseModel):
+class SimilarParams(ValidFilters):
     """Query parameters for GET /api/v1/similar/{asin} (Story 3.8).
 
     Same filters/sorts as search, plus axis selection (FR-2.1), category
@@ -116,16 +171,30 @@ class SimilarParams(BaseModel):
     axis: SimilarAxis | None = Field(
         default=None, description="Defaults to search.default_axis (shared.yaml, FR-2.2)"
     )
+    partner_model: Literal["hybrid", "pairwise", "listwise"] | None = Field(
+        default=None, description="Bought-together policy. Listwise always excludes known partners."
+    )
+    learned: bool = Field(default=False, description="Alias for partner_model=pairwise")
+    unseen_only: bool = Field(
+        default=False, description="Exclude observed graph partners of the anchor"
+    )
+    diversity: float = Field(default=0, ge=0, le=1)
     limit: int = Field(default=20, ge=1, le=100)
     search_all: bool = Field(
         default=False, description="Disable the default same-category scoping (FR-2.4)"
     )
-    category_id: int | list[int] | None = None
-    price_min: float | None = Field(default=None, ge=0)
-    price_max: float | None = Field(default=None, ge=0)
+    category_id: list[int] | None = Field(default=None, min_length=1)
     min_stars: float | None = Field(default=None, ge=0, le=5)
     isBestSeller: bool | None = None
     sort: SortKey = SortKey.similarity
+
+
+class BundleResponse(BaseModel):
+    asin: str
+    budget_cents: int
+    estimated_total_cents: int
+    items: list[ProductOut]
+    note: str = "Estimated add-on prices only. Compatibility is unverified."
 
 
 class SimilarResponse(BaseModel):
@@ -175,8 +244,9 @@ class ExplainSignals(BaseModel):
     visual_similarity: float | None = Field(
         default=None, description="Image-vector cosine; null when either image vector is missing"
     )
+    text_similarity: float | None = None
     rerank_score: float | None = Field(
-        default=None, description="Cross-encoder logit anchor-title vs candidate-title"
+        default=None, description="Supplementary title logit. Not used to order /similar results."
     )
 
 

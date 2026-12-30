@@ -77,10 +77,14 @@ def test_port_contract_full_stack() -> None:
     title-less candidates through without loading the cross-encoder."""
     import asyncio
 
+    pytest.importorskip("FlagEmbedding")
     app = create_app(SharedConfig(deployment_tier="cpu", api_warmup="none"))
     with TestClient(app) as client:
         container = client.app.state.container
-        with pytest.raises(RuntimeError, match="build it first"):
+        from core.ports.ann import IndexUnavailable
+
+        assert client.get("/ready").status_code == 503
+        with pytest.raises(IndexUnavailable, match="Vector index unavailable"):
             asyncio.run(container.ann.search([0.0] * 1024))
         vec = asyncio.run(container.encoder.encode_text("stainless kettle"))
         assert len(vec) == 1024

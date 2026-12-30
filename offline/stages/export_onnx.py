@@ -110,11 +110,37 @@ def _export(model, export_args, path: Path, names_in: list[str], name_out: str, 
 def export_reranker(name: str, out_dir: Path) -> dict:
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-    tok = AutoTokenizer.from_pretrained(name)
-    model = AutoModelForSequenceClassification.from_pretrained(name).eval()
+    from core.adapters.model_files import local_transformers_model
+    from core.config import SharedConfig
+    from core.config.stage_models import verify_reranker
+
+    directory = Path(local_transformers_model(SharedConfig.create().serving_model_dir, name))
+    verify_reranker(directory, name)
+    tok = AutoTokenizer.from_pretrained(directory, local_files_only=True)
+    model = AutoModelForSequenceClassification.from_pretrained(
+        directory, local_files_only=True
+    ).eval()
     probe = tok(
-        ["wireless earbuds", "coffee grinder"],
-        ["Bluetooth headphones", "espresso mill"],
+        [
+            "wireless earbuds",
+            "coffee grinder",
+            "winter gloves",
+            "wireless earbuds",
+            "coffee grinder",
+            "winter gloves",
+            "red hat",
+            "camera lens",
+        ],
+        [
+            "Bluetooth headphones",
+            "espresso mill",
+            "Thermal winter gloves",
+            "espresso mill",
+            "Office chair",
+            "Swimming goggles",
+            "Red baseball hat",
+            "Telephoto camera lens",
+        ],
         padding=True,
         truncation=True,
         max_length=TEXT_MAX_LENGTH,

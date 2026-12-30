@@ -22,6 +22,7 @@ def test_explain_same_category_pair(api) -> None:
     s = body["signals"]
     assert s["same_brand"] is None  # no brand data in this corpus (documented)
     assert s["same_category"] is True
+    assert s["text_similarity"] == pytest.approx(1)
     assert s["price_range"] == {"anchor": 25.0, "candidate": 90.0}
     assert s["budget_fit"]["percent_under"] == -260  # candidate is pricier
     assert s["visual_similarity"] == pytest.approx(0.9, abs=0.01)  # blend vector
@@ -73,3 +74,18 @@ def test_unknown_asin_404(api) -> None:
 
 def test_missing_anchor_param_422(api) -> None:
     assert api.get("/api/v1/explain/P1").status_code == 422
+
+
+def test_negative_graph_cosine_preserved(api):
+    from qdrant_client.models import PointVectors
+
+    ann = api.app.state.container.ann
+    ann.client.update_vectors(
+        ann.collection,
+        points=[PointVectors(id=ann._point_id("P3"), vector={"graph": [-1.0] + [0.0] * 63})],
+    )
+    signals = api.get("/api/v1/explain/P3?anchor_asin=P1&axis=bought-together").json()["signals"]
+    assert signals["graph_similarity"] == -1.0
+    results = api.get("/api/v1/similar/P1?axis=bought-together").json()["results"]
+    evidence = next(p["evidence"] for p in results if p["asin"] == "P3")
+    assert evidence["graph"] == signals["graph_similarity"]

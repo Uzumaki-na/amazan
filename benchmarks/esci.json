@@ -1,0 +1,56 @@
+{
+  "source": "https://media.githubusercontent.com/media/amazon-science/esci-data/main/shopping_queries_dataset/shopping_queries_dataset_examples.parquet",
+  "sha256": "4a735b693b4a424a6fc67f5be6e4c811495c488bbf66d02a602d308b2744263a",
+  "catalog_sha256": "dbb8341f1f5cc15c238247d5be1c330fc4d39b1cd3179c40816f3ca8cdbeef19",
+  "model": "BAAI/bge-reranker-v2-m3",
+  "checkpoint_sha256": "d9e3e081faff1eefb84019509b2f5558fd74c1a05a2c7db22f74174fcedb5286",
+  "dtype": "fp16",
+  "protocol": "US test, exact ASIN, local titles, at least one E and one non-E per pool. ASIN tie break. Conditional reranking only.",
+  "gains": {
+    "E": 1.0,
+    "S": 0.1,
+    "C": 0.01,
+    "I": 0.0
+  },
+  "counts": {
+    "excluded_ambiguous_ids": 1,
+    "us_pairs": 1818825,
+    "matched_pairs": 280263,
+    "matched_test_with_title": 65664,
+    "scored_pairs": 32744,
+    "queries": 4951,
+    "labels": [
+      {
+        "esci_label": "C",
+        "count": 1349
+      },
+      {
+        "esci_label": "E",
+        "count": 17306
+      },
+      {
+        "esci_label": "I",
+        "count": 4194
+      },
+      {
+        "esci_label": "S",
+        "count": 9895
+      }
+    ]
+  },
+  "results": {
+    "token_coverage": {
+      "ndcg@10": 0.8534109311126871,
+      "exact@1": 0.6804685922035952
+    },
+    "bge": {
+      "ndcg@10": 0.8876827323205497,
+      "exact@1": 0.762472227832761
+    },
+    "paired_ndcg_delta": 0.03427180120786287,
+    "ci95": [
+      0.030499758003203065,
+      0.038012029823493214
+    ]
+  }
+}

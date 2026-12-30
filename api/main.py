@@ -18,19 +18,29 @@ Run (GPU tier, ML env — has torch + qdrant):
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from contextlib import asynccontextmanager
+import os
+from contextlib import ExitStack, asynccontextmanager
+from pathlib import Path
 from typing import Any, AsyncIterator
 
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from prometheus_fastapi_instrumentator import Instrumentator
 
+from api.limits import RequestLimits
 from api.metrics import RouteTimingMiddleware, record_vram
 from api.routers import explain as explain_router
 from api.routers import search as search_router
 from api.routers import similar as similar_router
 from core.adapters import AdapterContainer, build_container
+from core.adapters.batching import BusyError
 from core.config import SharedConfig
+from core.lexical import DEFAULT_INDEX
+from core.neighbors import Neighbors
+from core.partners import DEFAULT_MODEL, DEFAULT_PROFILES, PartnerIndex
+from core.ports.ann import IndexUnavailable
 
 logger = logging.getLogger("amazan.api")
 
@@ -54,56 +64,87 @@ def _measure_vram() -> float:
     return 0.0
 
 
-def create_app(config: SharedConfig | None = None) -> FastAPI:
+def create_app(config: SharedConfig | None = None, *, demo_catalog=None) -> FastAPI:
     """App factory; config injectable for tests, else loaded from shared.yaml."""
     cfg = config or SharedConfig.create()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        container: AdapterContainer = build_container(cfg)
-        app.state.config = cfg
-        app.state.container = container
-
-        # 1) fail fast on unreachable Qdrant (Tier 0 AC) — BEFORE the
-        #    expensive model warmup, so a dead cluster costs <1s not 30s.
-        probe = getattr(container.ann, "check_connection", None)
-        if probe is not None:
-            try:
-                await probe()
-            except Exception as exc:
-                logger.critical(
-                    "Qdrant unreachable at startup (tier=%s, url=%s): %s — "
-                    "failing fast, no degraded serving",
-                    cfg.deployment_tier,
-                    cfg.qdrant_url,
-                    exc,
+        with ExitStack() as resources:
+            app.state.demo = demo_catalog is not None
+            if demo_catalog:
+                container, app.state.neighbors, app.state.title_index = resources.enter_context(
+                    demo_catalog(cfg)
                 )
-                raise RuntimeError(f"Qdrant unreachable at startup: {exc}") from exc
+                app.state.partners = None
+            else:
+                container = build_container(cfg)
+                close = getattr(container.ann, "close", None)
+                if callable(close):
+                    resources.callback(close)
+                app.state.title_index = DEFAULT_INDEX
+                local = (
+                    Path(__file__).resolve().parents[1] / "Data(amazan)/graph/neighbors-full.npz"
+                )
+                override = os.getenv("AMAZAN_NEIGHBORS")
+                path = Path(override) if override else local
+                app.state.neighbors = (
+                    Neighbors(path, split="full")
+                    if override or (override is None and path.exists())
+                    else None
+                )
+                app.state.partners = None
+                configured = os.getenv("AMAZAN_PARTNERS")
+                profiles = Path(configured) if configured else DEFAULT_PROFILES
+                if configured or (
+                    configured is None and profiles.is_file() and app.state.neighbors
+                ):
+                    try:
+                        app.state.partners = PartnerIndex(
+                            profiles, app.state.neighbors, model=DEFAULT_MODEL
+                        )
+                    except (OSError, KeyError, TypeError, ValueError) as exc:
+                        logger.warning("Listwise partner index is unavailable: %s", exc)
+            app.state.config = cfg
+            app.state.container = container
 
-        # 2) Warm-load staged models according to api.warmup / API_WARMUP.
-        if cfg.api_warmup != "none":
-            warm = getattr(container.encoder, "warmup", None)
-            if callable(warm):
-                await warm(cfg.api_warmup)
-        if cfg.api_warmup == "all":
-            rerank_warm = getattr(container.reranker, "warmup", None)
-            if callable(rerank_warm):
-                await rerank_warm()
+            # 1) fail fast on unreachable Qdrant (Tier 0 AC) — BEFORE the
+            #    expensive model warmup, so a dead cluster costs <1s not 30s.
+            probe = getattr(container.ann, "check_connection", None)
+            if probe is not None:
+                try:
+                    await probe()
+                except Exception as exc:
+                    logger.critical(
+                        "Qdrant unreachable at startup (tier=%s, url=%s): %s — "
+                        "failing fast, no degraded serving",
+                        cfg.deployment_tier,
+                        cfg.qdrant_url,
+                        exc,
+                    )
+                    raise RuntimeError(f"Qdrant unreachable at startup: {exc}") from exc
 
-        # 3) VRAM: log + gauge (AC; NFR < 6 GB)
-        vram = _measure_vram() if cfg.api_warmup != "none" else 0.0
-        app.state.vram_bytes = vram
-        record_vram(vram)
-        logger.info(
-            "startup complete — tier=%s, warmup=%s, VRAM reserved=%.0f MiB",
-            cfg.deployment_tier,
-            cfg.api_warmup,
-            vram / (1024 * 1024),
-        )
-        yield
-        close = getattr(container.ann, "close", None)
-        if callable(close):
-            close()
+            # 2) Warm-load staged models according to api.warmup / API_WARMUP.
+            if cfg.api_warmup != "none":
+                warm = getattr(container.encoder, "warmup", None)
+                if callable(warm):
+                    await warm(cfg.api_warmup)
+            if cfg.api_warmup == "all":
+                rerank_warm = getattr(container.reranker, "warmup", None)
+                if callable(rerank_warm):
+                    await rerank_warm()
+
+            # 3) VRAM: log + gauge (AC; NFR < 6 GB)
+            vram = _measure_vram() if cfg.api_warmup != "none" else 0.0
+            app.state.vram_bytes = vram
+            record_vram(vram)
+            logger.info(
+                "startup complete — tier=%s, warmup=%s, VRAM reserved=%.0f MiB",
+                cfg.deployment_tier,
+                cfg.api_warmup,
+                vram / (1024 * 1024),
+            )
+            yield
 
     app = FastAPI(
         title="amazan",
@@ -112,6 +153,24 @@ def create_app(config: SharedConfig | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.add_middleware(RouteTimingMiddleware)
+
+    @app.exception_handler(IndexUnavailable)
+    @app.exception_handler(BusyError)
+    async def busy(request, exc):
+        return JSONResponse({"detail": str(exc)}, status_code=503, headers={"Retry-After": "1"})
+
+    @app.get("/ready")
+    async def ready():
+        """Verify the index at request time without reloading models."""
+        probe = getattr(app.state.container.ann, "check_connection", None)
+        try:
+            if probe is not None and await asyncio.wait_for(probe(), timeout=3):
+                return {"status": "ready"}
+        except Exception as exc:
+            logger.warning("Readiness check failed (%s)", type(exc).__name__)
+        return JSONResponse(
+            {"status": "unavailable"}, status_code=503, headers={"Retry-After": "1"}
+        )
 
     @app.get("/health")
     async def health() -> dict[str, Any]:
@@ -137,6 +196,10 @@ def create_app(config: SharedConfig | None = None) -> FastAPI:
         }
         return {
             "status": "ok",
+            "demo": app.state.demo,
+            "lexical": app.state.title_index.is_file(),
+            "two_hop": app.state.neighbors is not None,
+            "listwise": app.state.partners is not None,
             "tier": cfg.deployment_tier,
             "readiness": readiness,
             "vram_bytes": getattr(app.state, "vram_bytes", 0),
@@ -167,7 +230,9 @@ def create_app(config: SharedConfig | None = None) -> FastAPI:
     app.include_router(similar_router.router)
     app.include_router(explain_router.router)
 
-    Instrumentator().instrument(app).expose(app)
+    if demo_catalog is None:
+        Instrumentator().instrument(app).expose(app)
+    app.add_middleware(RequestLimits, public=demo_catalog is not None)
     return app
 
 

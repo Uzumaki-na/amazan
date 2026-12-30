@@ -103,7 +103,7 @@ def adapter() -> QdrantAnnAdapter:
     ]
     points = [
         PointStruct(
-            id=i,
+            id=a._point_id(payload["asin"]),
             vector={
                 "text_dense": _axis_vec("text_dense", t),
                 "image": _axis_vec("image", im),
@@ -273,3 +273,128 @@ def test_config_env_overrides_yaml_embedded_path(monkeypatch) -> None:
     assert SharedConfig.create().qdrant_embedded_path == ""
     monkeypatch.setenv("QDRANT_EMBEDDED_PATH", "/data/embedded-index")
     assert SharedConfig.create().qdrant_embedded_path == "/data/embedded-index"
+
+
+def test_concurrent_searches_get_independent_retry_budgets(adapter, monkeypatch):
+    import threading
+    from collections import Counter
+    from types import SimpleNamespace
+
+    calls = Counter()
+    barrier = threading.Barrier(2)
+
+    def flaky(*, limit, **kwargs):
+        calls[limit] += 1
+        if calls[limit] == 1:
+            barrier.wait(5)
+        if calls[limit] < 3:
+            raise ConnectionError("connection refused")
+        return SimpleNamespace(points=[])
+
+    monkeypatch.setattr(adapter.client, "query_points", flaky)
+    adapter._retry_count = 2
+    adapter._retry_backoff = 0
+
+    async def both():
+        await asyncio.gather(*(adapter.search([1], top_k=k) for k in [1, 2]))
+
+    asyncio.run(both())
+    assert calls == {1: 3, 2: 3}
+
+
+def test_schema_guard_rejects_dimension_and_distance_drift(adapter):
+    from qdrant_client import models
+
+    from core.adapters.qdrant_ann import verify_vectors
+
+    params = adapter.client.get_collection(adapter.collection).config.params.vectors
+    verify_vectors(params, DIM)
+    for bad in [
+        None,
+        {},
+        {"text_dense": models.VectorParams(size=10, distance=models.Distance.COSINE)},
+        {**params, "image": models.VectorParams(size=DIM["image"], distance=models.Distance.DOT)},
+    ]:
+        with pytest.raises(ValueError, match="Incompatible"):
+            verify_vectors(bad, DIM)
+
+
+def test_bounded_search_limits_concurrency_and_skips_cancelled_work(monkeypatch):
+    import threading
+    from types import SimpleNamespace
+
+    from core.adapters.batching import BusyError
+    from core.timing import Trace, current
+
+    cfg = SharedConfig(deployment_tier="cpu", qdrant_max_searches=1, qdrant_max_waiting=2)
+    ann = QdrantAnnAdapter(cfg, embedded=True)
+    started, release = threading.Event(), threading.Event()
+    processed = []
+
+    def queued(*, limit, **kwargs):
+        processed.append(limit)
+        if limit == 1:
+            started.set()
+            release.wait(5)
+        return SimpleNamespace(points=[])
+
+    monkeypatch.setattr(ann.client, "query_points", queued)
+
+    async def exercise():
+        trace = Trace()
+        current.set(trace)
+        first = asyncio.create_task(ann.search([1], top_k=1))
+        assert await asyncio.to_thread(started.wait, 3)
+        abort = asyncio.create_task(ann.search([1], top_k=2))
+        last = asyncio.create_task(ann.search([1], top_k=3))
+        await asyncio.sleep(0.01)
+        assert processed == [1]
+        with pytest.raises(BusyError):
+            await ann.search([1], top_k=4)
+        abort.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await abort
+        release.set()
+        await asyncio.gather(first, last)
+        assert processed == [1, 3]
+        assert trace.seconds["ann_queue"] > 0
+        assert trace.counts["ann_rejected"] == 1
+
+    try:
+        asyncio.run(exercise())
+    finally:
+        release.set()
+        ann.close()
+
+
+def test_empty_embedded_index_not_ready():
+    ann = QdrantAnnAdapter(SharedConfig(deployment_tier="cpu"), embedded=True)
+    try:
+        assert not asyncio.run(ann.check_connection())
+    finally:
+        ann.close()
+
+
+def test_graph_release_is_used_for_point_reads_and_checked(adapter):
+    from qdrant_client.models import Distance, PointStruct, VectorParams
+
+    adapter._config = adapter._config.model_copy(update={"qdrant_graph_collection": "next"})
+    adapter.client.create_collection(
+        "next", vectors_config={"graph": VectorParams(size=64, distance=Distance.COSINE)}
+    )
+    with pytest.raises(ValueError, match="Incomplete"):
+        asyncio.run(adapter.check_connection())
+    adapter.client.upsert(
+        "next",
+        [
+            PointStruct(id=adapter._point_id(k), vector={"graph": _axis_vec("graph", 12)})
+            for k in "ABCD"
+        ],
+    )
+    assert asyncio.run(adapter.check_connection())
+    candidate, vecs = asyncio.run(adapter.get_points(["A"], with_vectors=True))["A"]
+    assert candidate.asin == "A" and vecs["text_dense"][0] == 1
+    assert (
+        vecs["graph"][12] == 1
+        and asyncio.run(adapter.get_vector("A", vector_name="graph"))[12] == 1
+    )

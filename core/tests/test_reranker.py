@@ -97,6 +97,7 @@ def test_gpu_latency_budget(gpu_reranker) -> None:
 
     cands = [_cand(f"Winter product number {i} for cold weather", 0.9 - i / 200) for i in range(50)]
     asyncio.run(gpu_reranker.rerank(QUERY, cands))  # warm
+    gpu_reranker._batch.cache.clear()  # measure inference, not a memoized hit
     t0 = time.perf_counter()
     asyncio.run(gpu_reranker.rerank(QUERY, cands))
     dt = (time.perf_counter() - t0) * 1000
@@ -128,3 +129,30 @@ def test_cpu_tier_contract() -> None:
     )
     assert out[0].payload["title"] == "Thermal Insulated Winter Gloves"
     assert r._scorer is not None  # loaded lazily by the call above
+
+
+def test_verified_reranker_discriminates_product_types(gpu_reranker):
+    """The damaged checkpoint passed the gloves smoke test but inverted this pair."""
+    from core.config.stage_models import _CHECKPOINT_SHA256
+
+    assert gpu_reranker.checkpoint_sha256 == _CHECKPOINT_SHA256["model.safetensors"]
+    paired = gpu_reranker._score(
+        [("waterproof watch", "Waterproof watch for men"), ("waterproof watch", "tennis ball")]
+    )
+    assert paired[0] > paired[1]
+
+
+def test_onnx_reranker_discriminates_product_types():
+    pytest.importorskip("onnxruntime")
+    from core.adapters.reranker import _ONNX_DIR
+
+    if not (_ONNX_DIR / "reranker-int8.onnx").is_file():
+        pytest.skip("Requires local int8 export")
+    cfg = SharedConfig(deployment_tier="cpu", serving_backend="onnx")
+    scorer = BGERerankerAdapter(cfg, device="cpu", dtype="fp32")
+    result = asyncio.run(
+        scorer.rerank(
+            "waterproof watch", [_cand("tennis ball", 0.99), _cand("Waterproof watch for men", 0.2)]
+        )
+    )
+    assert result[0].payload["title"] == "Waterproof watch for men"

@@ -45,13 +45,15 @@ def test_image_url_query(api, monkeypatch) -> None:
     assert body["found"]["category"] == "Furniture"
 
 
-def test_text_wins_over_image(api) -> None:
+def test_joint_query_weight_controls_order(api) -> None:
     body = api.post(
         "/api/v1/search",
-        json={"query": "gloves", "image": _b64(b"IMG-KETTLE unrelated")},
+        json={"query": "gloves", "image": _b64(b"IMG-KETTLE unrelated"), "image_weight": 0.8},
     ).json()
-    # text semantics applied (rerank lifts bestseller glove P2)
-    assert body["found"]["asin"] == "P2"
+    assert body["found"]["asin"] == "P3"
+    assert body["confidence"] == pytest.approx(0.8)
+    assert body["found"]["evidence"]["text"] == 0
+    assert body["found"]["evidence"]["image"] == 1
 
 
 def test_filters_apply_to_image_queries(api) -> None:
@@ -162,7 +164,9 @@ def test_ssrf_blocks_redirect_to_internal_ip(monkeypatch) -> None:
         def raise_for_status(self) -> None:
             if self.status_code >= 400:
                 raise httpx.HTTPStatusError(
-                    "err", request=None, response=None  # type: ignore[arg-type]
+                    "err",
+                    request=None,
+                    response=None,  # type: ignore[arg-type]
                 )
 
         async def aiter_bytes(self):

@@ -1,0 +1,64 @@
+{
+  "protocol": "DVC evaluate, 2,000 held-out queries, training graph, full catalog, 50 candidates per policy. Distinct pairs counted within each block of 128 queries.",
+  "sha256": {
+    "graph_train_only.parquet": "1df978d3a5acb19b324e1d26256a43a33d89bf10fa04590e400479811eccdbca",
+    "edges-v2.parquet": "cb5af4d77fa8dd62f8a2b6efb6bd6114cd8362730ded9d5e7b6af1145565b39e",
+    "uplift_table.json": "c9367b7da2fd0078c17d83b567dcbaf3b5f811ed775bcd87b2a9ecc19914f479",
+    "model.safetensors": "d9e3e081faff1eefb84019509b2f5558fd74c1a05a2c7db22f74174fcedb5286"
+  },
+  "results": [
+    {
+      "stage": "1. Lexical TF-IDF Baseline",
+      "ndcg@10": 0.0123,
+      "recall@10": 0.0167,
+      "mrr@10": 0.0209,
+      "delta_vs_prev_ndcg": 0.0,
+      "uplift_vs_prev_pct": 0.0,
+      "delta_vs_tfidf_ndcg": 0.0,
+      "total_uplift_pct": 0.0
+    },
+    {
+      "stage": "2. Dense (BGE-M3 1024-d)",
+      "ndcg@10": 0.0122,
+      "recall@10": 0.0152,
+      "mrr@10": 0.022,
+      "delta_vs_prev_ndcg": -0.0001,
+      "uplift_vs_prev_pct": -1.07,
+      "delta_vs_tfidf_ndcg": -0.0001,
+      "total_uplift_pct": -1.07
+    },
+    {
+      "stage": "3. Dense + Rerank (BGE-Reranker-v2-M3)",
+      "ndcg@10": 0.0085,
+      "recall@10": 0.0103,
+      "mrr@10": 0.016,
+      "delta_vs_prev_ndcg": -0.0037,
+      "uplift_vs_prev_pct": -30.5,
+      "delta_vs_tfidf_ndcg": -0.0038,
+      "total_uplift_pct": -31.24
+    },
+    {
+      "stage": "4. Dense + GNN (GraphSAGE Fusion, cold-start guarded)",
+      "ndcg@10": 0.0175,
+      "recall@10": 0.0229,
+      "mrr@10": 0.0292,
+      "delta_vs_prev_ndcg": 0.009,
+      "uplift_vs_prev_pct": 106.26,
+      "delta_vs_tfidf_ndcg": 0.0051,
+      "total_uplift_pct": 41.82
+    },
+    {
+      "stage": "5. Dense + GNN + Rerank (GraphSAGE Fusion)",
+      "ndcg@10": 0.0141,
+      "recall@10": 0.0188,
+      "mrr@10": 0.0246,
+      "delta_vs_prev_ndcg": -0.0034,
+      "uplift_vs_prev_pct": -19.25,
+      "delta_vs_tfidf_ndcg": 0.0018,
+      "total_uplift_pct": 14.52
+    }
+  ],
+  "distinct_pairs": 167493,
+  "candidate_pairs": 200000,
+  "rerank_seconds": 479.4
+}

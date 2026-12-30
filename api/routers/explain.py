@@ -21,7 +21,7 @@ signal, textual with the textual match.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from api.deps import get_ann_port, get_config, get_reranker_port
 from api.schemas import (
@@ -36,6 +36,7 @@ from api.schemas import (
 from core.config import SharedConfig
 from core.ports.ann import ANNPort, ScoredCandidate
 from core.ports.reranker import RerankerPort
+from core.recommendations import comparable, cosine
 
 router = APIRouter(prefix="/api/v1", tags=["explain"])
 
@@ -43,14 +44,6 @@ router = APIRouter(prefix="/api/v1", tags=["explain"])
 def _payload_price(point: ScoredCandidate) -> float | None:
     value = point.payload.get("price_normalized")
     return float(value) if isinstance(value, (int, float)) else None
-
-
-def _cosine(a: list[float] | None, c: list[float] | None) -> float | None:
-    """Cosine between two unit vectors; None if either is missing."""
-    if not a or not c:
-        return None
-    dot = sum(x * y for x, y in zip(a, c, strict=True))
-    return max(0.0, min(1.0, dot))  # clamp display noise
 
 
 def _summary(
@@ -74,8 +67,8 @@ def _summary(
         parts.append(
             "Textually similar"
             + (
-                f" (relevance {signals.rerank_score:.1f})"
-                if signals.rerank_score is not None
+                f" (cosine {signals.text_similarity:.3f})"
+                if signals.text_similarity is not None
                 else ""
             )
         )
@@ -90,6 +83,7 @@ def _summary(
 async def explain(
     asin: str,
     anchor_asin: str,
+    request: Request,
     axis: SimilarAxis | None = None,
     cfg: SharedConfig = Depends(get_config),
     ann: ANNPort = Depends(get_ann_port),
@@ -103,7 +97,7 @@ async def explain(
         [asin, anchor_asin],
         with_payload=True,
         with_vectors=True,
-        vector_names=(graph_vec_name, visual_vec_name),
+        vector_names=(graph_vec_name, visual_vec_name, "text_dense"),
     )
     cand_entry = batch.get(asin)
     anchor_entry = batch.get(anchor_asin)
@@ -114,7 +108,9 @@ async def explain(
     candidate, cand_vecs = cand_entry
     anchor, anchor_vecs = anchor_entry
 
-    same_category = candidate.payload.get("category_id") == anchor.payload.get("category_id")
+    same_category = anchor.payload.get("category_id") is not None and candidate.payload.get(
+        "category_id"
+    ) == anchor.payload.get("category_id")
     category_match = CategoryMatch(
         name=candidate.payload.get("category_name"),
         score=1.0 if same_category else 0.0,
@@ -127,8 +123,17 @@ async def explain(
             percent_under=int(round((anchor_price - cand_price) / anchor_price * 100))
         )
 
-    graph_cos = _cosine(anchor_vecs.get(graph_vec_name), cand_vecs.get(graph_vec_name))
-    visual_cos = _cosine(anchor_vecs.get(visual_vec_name), cand_vecs.get(visual_vec_name))
+    neighbors = request.app.state.neighbors
+    if neighbors:
+        for point in (anchor, candidate):
+            if not point.payload.get("graph_space"):
+                point.payload["graph_space"] = neighbors.space(point.asin)
+    graph_cos = (
+        cosine(anchor_vecs.get(graph_vec_name), cand_vecs.get(graph_vec_name))
+        if comparable(anchor.payload, candidate.payload)
+        else None
+    )
+    visual_cos = cosine(anchor_vecs.get(visual_vec_name), cand_vecs.get(visual_vec_name))
 
     # Only invoke the text cross-encoder when the active axis is textual.
     rerank_score: float | None = None
@@ -147,6 +152,7 @@ async def explain(
             rerank_score = round(reranked[0].score, 4) if reranked else None
 
     signals = ExplainSignals(
+        text_similarity=cosine(anchor_vecs.get("text_dense"), cand_vecs.get("text_dense")),
         same_brand=None,  # no brand data in this corpus (documented)
         same_category=same_category,
         price_range=PriceRange(anchor=anchor_price, candidate=cand_price),

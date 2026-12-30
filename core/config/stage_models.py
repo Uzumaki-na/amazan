@@ -53,6 +53,18 @@ def _missing_files(directory: Path, names: Iterable[str]) -> list[str]:
     return missing
 
 
+def verify_reranker(directory: Path, repo: str) -> str | None:
+    """Guard local torch loads too, including files already present before staging."""
+    if repo != "BAAI/bge-reranker-v2-m3":
+        return None
+    name = "model.safetensors"
+    if _missing_files(directory, [name]):
+        raise RuntimeError(
+            f"Missing or mismatched {repo} checkpoint. Run python -m core.config.stage_models"
+        )
+    return _CHECKPOINT_SHA256[name]
+
+
 def stage_models(model_dir: Path, *, token: str | None = None) -> None:
     from huggingface_hub import snapshot_download
 

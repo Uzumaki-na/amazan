@@ -190,15 +190,16 @@ def main() -> int:
         # truth for "how good is this encoder", surfaced in the registry UI.
         per_cat = list(metrics["per_category"].values())
         mean_recall = sum(c["val_recall_at_10"] or 0.0 for c in per_cat) / len(per_cat)
-        total_test_edges = sum(c["test_edges"] for c in per_cat)
-        weighted_recall = (
-            sum((c["val_recall_at_10"] or 0.0) * c["test_edges"] for c in per_cat)
-            / max(total_test_edges, 1)
-        )
+        total_test_edges = sum(c.get("validation_edges", c.get("test_edges", 0)) for c in per_cat)
+        weighted_recall = sum(
+            (c["val_recall_at_10"] or 0.0) * c.get("validation_edges", c.get("test_edges", 0))
+            for c in per_cat
+        ) / max(total_test_edges, 1)
         eligible = [
             c["val_recall_at_10"]
             for c in per_cat
-            if c["test_edges"] >= 50 and c["val_recall_at_10"] is not None
+            if c.get("validation_edges", c.get("test_edges", 0)) >= 50
+            and c["val_recall_at_10"] is not None
         ]
         mean_recall_min50 = sum(eligible) / len(eligible) if eligible else 0.0
         mean_loss = sum(c["final_loss"] for c in per_cat) / len(per_cat)
@@ -212,7 +213,7 @@ def main() -> int:
             f"neighbors={cfg['num_neighbors']} | layers={cfg['n_layers']} "
             f"hidden={cfg['hidden_dim']}.",
             f"Edge-weighted recall@{cfg['recall_k']}={weighted_recall:.4f} "
-            f"(filtered >=50 test edges: {mean_recall_min50:.4f}, "
+            f"(filtered >=50 evaluation edges: {mean_recall_min50:.4f}, "
             f"unweighted all {len(per_cat)} cats: {mean_recall:.4f}) | mean loss={mean_loss:.4f}.",
             f"{total_nodes:,} products covered in {metrics['total_minutes']} min "
             f"total / peak VRAM {peak_vram}GB.",

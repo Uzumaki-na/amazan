@@ -1,0 +1,5 @@
+api/showcase.json text eol=lf
+benchmarks/*.json text eol=lf
+core/title_trees.json text eol=lf
+benchmarks/samples/*.txt text eol=lf
+uv.lock text eol=lf

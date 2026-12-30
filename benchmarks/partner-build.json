@@ -1,0 +1,10 @@
+{
+  "anchors": 300399,
+  "limit": 100,
+  "model_sha256": "f13946d919e1751b515bed67242011454e4b031205098956fb37abd939616be8",
+  "table_sha256": "1c074a20e194df49eef435535ab314bbe12c1ca594d303755438110351c8dcc4",
+  "storage_bytes": 450598756,
+  "seconds": 196.47,
+  "device": "NVIDIA GeForce RTX 4050 Laptop GPU",
+  "peak_allocated_mib": 822.94
+}

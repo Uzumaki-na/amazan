@@ -59,6 +59,35 @@ stages:
       - Data(amazan)/graph/bought-together-edges.parquet
       - Data(amazan)/graph/bought-together.schema.json
 
+  lexical:
+    cmd: uv run python -m offline.stages.lexical
+    deps:
+      - offline/stages/lexical.py
+      - core/lexical.py
+      - Data(amazan)/features/enriched.parquet
+    outs:
+      - Data(amazan)/features/titles.sqlite
+
+  validation_split:
+    cmd: uv run python -m offline.stages.validation_split
+    deps:
+      - offline/stages/validation_split.py
+      - offline/stages/bought_together_edges.py
+      - Data(amazan)/mcauley/reviews
+      - Data(amazan)/graph/bought-together-edges.parquet
+    outs:
+      - Data(amazan)/graph/edges-v2.parquet
+
+  neighbors:
+    foreach: [train, full]
+    do:
+      cmd: uv run python -m offline.stages.neighbors --split ${item}
+      deps:
+        - offline/stages/neighbors.py
+        - Data(amazan)/graph/bought-together-edges.parquet
+      outs:
+        - Data(amazan)/graph/neighbors-${item}.npz
+
   # Story 2.5: per-category GraphSAGE (homogeneous — only product<->product
   # edges exist) on each category's 80% train split; text embeddings as node
   # features. ML stage: .venv-ml (Python 3.12 + CUDA torch + torch-geometric).
@@ -66,7 +95,7 @@ stages:
     cmd: .venv-ml\Scripts\python.exe -u offline/stages/train_gnn.py
     deps:
       - offline/stages/train_gnn.py
-      - Data(amazan)/graph/bought-together-edges.parquet
+      - Data(amazan)/graph/edges-v2.parquet
       - Data(amazan)/features/enriched.parquet
       - Data(amazan)/embeddings/text.parquet
       - Data(amazan)/taxonomy/category_labels.parquet
@@ -82,7 +111,7 @@ stages:
     deps:
       - offline/stages/train_gnn.py
       - Data(amazan)/models/gnn-product-encoder/model.pt
-      - Data(amazan)/graph/bought-together-edges.parquet
+      - Data(amazan)/graph/edges-v2.parquet
       - Data(amazan)/features/enriched.parquet
       - Data(amazan)/embeddings/text.parquet
       - Data(amazan)/taxonomy/category_labels.parquet
@@ -97,7 +126,7 @@ stages:
     deps:
       - offline/stages/train_gnn.py
       - Data(amazan)/models/gnn-product-encoder/model.pt
-      - Data(amazan)/graph/bought-together-edges.parquet
+      - Data(amazan)/graph/edges-v2.parquet
       - Data(amazan)/features/enriched.parquet
       - Data(amazan)/embeddings/text.parquet
       - Data(amazan)/taxonomy/category_labels.parquet
@@ -112,6 +141,9 @@ stages:
     cmd: .venv-ml\Scripts\python.exe -u offline/stages/build_index.py
     deps:
       - offline/stages/build_index.py
+      - core/config/shared.yaml
+      - offline/stages/neighbors.py
+      - Data(amazan)/graph/bought-together-edges.parquet
       - Data(amazan)/embeddings/text.parquet
       - Data(amazan)/embeddings/image.parquet
       - Data(amazan)/embeddings/graph.parquet
@@ -125,7 +157,12 @@ stages:
     cmd: .venv-ml\Scripts\python.exe -u offline/stages/evaluate.py
     deps:
       - offline/stages/evaluate.py
-      - Data(amazan)/graph/bought-together-edges.parquet
+      - core/config/stage_models.py
+      - core/adapters/model_files.py
+      - core/config/shared.yaml
+      - offline/stages/neighbors.py
+      - core/recommendations.py
+      - Data(amazan)/graph/edges-v2.parquet
       - Data(amazan)/features/enriched.parquet
       - Data(amazan)/embeddings/text.parquet
       - Data(amazan)/embeddings/graph_train_only.parquet

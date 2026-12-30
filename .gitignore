@@ -12,9 +12,6 @@ build/
 .venv-ml/
 venv/
 
-# uv
-uv.lock
-
 # IDE
 .idea/
 *.swp
@@ -54,3 +51,6 @@ mlflow.db
 # Tier-1 embedded Qdrant build artifacts (built locally, COPYed into image)
 deploy/hf-spaces/embedded-index/
 deploy/hf-spaces/embedded-index.meta.json
+
+# Per-user workspace state
+.obsidian/workspace.json
