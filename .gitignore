@@ -53,4 +53,10 @@ deploy/hf-spaces/embedded-index/
 deploy/hf-spaces/embedded-index.meta.json
 
 # Per-user workspace state
-.obsidian/workspace.json
+.obsidian/
+.claude/settings.json
+.bmad-loop/bmad_loop_hook.py
+project-context.md
+.cache/
+web/prototypes/_frames/
+web/prototypes/*.mp4

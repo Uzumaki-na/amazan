@@ -1,558 +1,175 @@
 # Amazan
 
-Search 1,356,431 products by text, image, or both on an RTX 4050 laptop. Explore substitutes and complementary products, inspect ranking evidence, and reproduce the results locally.
+**Multimodal e-commerce search & complementary product discovery across 1,356,431 products on a single RTX 4050 laptop (6 GB VRAM).**
 
-## Explore a real model prediction
+[![CI](https://github.com/Uzumaki-na/amazan/actions/workflows/checks.yml/badge.svg)](https://github.com/Uzumaki-na/amazan/actions/workflows/checks.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776ab)
+![Qdrant 1.20.3](https://img.shields.io/badge/Qdrant-1.20.3-dc244c)
+![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 
-Run `docker compose up --build --wait` and open [the trained example](http://127.0.0.1:8000/showcase/P00018?budget_cents=9000).
-Compare the top ten with the text-only order, then change the illustrative budget.
-[Browse 576 anchors](http://127.0.0.1:8000/showcase/anchors) across 18 categories.
-The [overview](http://127.0.0.1:8000/showcase) describes the features and model hashes.
+## Verified Results at a Glance
 
-These are frozen outputs of the listwise model on the full graph. Public codes
-replace product IDs. Prices are synthetic. The comparison sorts the retained
-candidate pool by text similarity and does not measure held-out accuracy.
-Regenerate from the local compiled partner index with
-`python -m offline.stages.showcase`. The exporter checks graph, model and
-table hashes and excludes observed partners. [Evaluation](benchmarks/README.md)
-uses a separate training-only graph.
+Every number below maps directly to a committed report in [`benchmarks/`](benchmarks/) with input SHA-256 hashes, query manifests, and paired bootstrap 95% confidence intervals.
 
-## Try the backend
+| Area | Headline Result | Exact Scope & Definition | Evidence |
+| --- | --- | --- | --- |
+| **Full Index Scale** | **1,356,431** products / **4,069,067** `fp16` HNSW vectors (`~5.8 GiB` on disk) | `1024-d` BGE-M3 text + `512-d` CLIP image (`226` missing) + `64-d` GraphSAGE; **`613.7 s` upload / `2,566.8 s` full wall time** incl. HNSW (Minikube bumped 2→10 CPU, 8→12 GiB during build) | [full-index.json](benchmarks/full-index.json) |
+| **Partner Discovery** | **Listwise `0.04170` nDCG@10** (+18.4% vs pairwise unseen, CI `[+0.00466, +0.00834]`) | Matched **8,000-anchor** replication, train-only graph, unobserved co-review pairs (`31.5%` fit-anchor overlap; retrospective holdout). Refreshed 10k history: **`0.04503`** (`0.05` target unmet) | [partners.json](benchmarks/partners.json), [history.json](benchmarks/history.json) |
+| **Coverage Ceiling** | **`51.92%` zero-hit @ top-100** (oracle upper bound `0.25783` nDCG@10) | Controlled 5k untouched-anchor test: widening pool 200→800 lifts raw pool hit **`53.1% → 71.5%`**, yet frozen ranker still drops ~18 pp before top-100; multi-channel union adds **`+0.01220` Recall@100** (`95% CI [+0.0087, +0.0158]`) | [coverage.json](benchmarks/coverage.json) |
+| **Shopping Search** | **BGE reranker `76.25%` exact@1** (`0.8877` nDCG@10); CPU trees **`71.60%`** vs `68.05%` word coverage | **Conditional ranking only** on 4,951 judged US Amazon ESCI pools (`32,744` pairs). Does *not* measure full-catalog retrieval recall | [esci.json](benchmarks/esci.json), [esci-rank.json](benchmarks/esci-rank.json) |
+| **Serving Throughput** | **Listwise `200.1 req/s` (`72 ms` p95)** vs pairwise `11.4 req/s` (`2,093 ms` p95) | Standalone concurrency 10 (**17.5x / 15.5x** reversed), anchors with graph history; excludes `196.47 s` offline build. **Not a universal SLA** | [http-listwise.json](benchmarks/http-listwise.json), [http-pairwise.json](benchmarks/http-pairwise.json) |
+| **Mixed-Load Soak** | **8,544 / 8,544 reqs succeeded** (`56.0–67.7 req/s`, 0 errors) | Three ~45 s closed-loop windows on full index; worst batch p95 ranged **`1.21 s` (listwise) – `3.66 s` (unique text)** under shared single-node laptop contention (2 CPU / 8 GiB Qdrant) | [soak-full-index.json](benchmarks/soak-full-index.json) |
+| **Checkpoint Integrity** | **Caught `+25.1 pp` silent failure** (`51.2% → 76.2%` exact@1) | Load-time SHA-256 verification flagged a corrupted local `bge-reranker-v2-m3` file before serving | [checkpoint-repair.json](benchmarks/checkpoint-repair.json) |
+| **Snapshot Recovery** | **`6.22 GB` snapshot:** `78.64 s` create / `136.98 s` restore | Same-node `emptyDir` drill with exact count/HNSW/source parity verification (not off-node DR) | [recovery.json](benchmarks/recovery.json) |
 
-[Azure student deployment notes](deploy/azure-student.md) cover the tested CPU limits, budget, and public release checks.
+> **Honest framing:** Neither the historical `157.53 ms` warm latency nor the `200.1 req/s` standalone listwise number is a universal SLA. The live API uses approximate HNSW search; offline benchmarks use exact tiled retrieval and retrospective splits.
 
-Run `docker compose up --build --wait` and open [the examples](http://127.0.0.1:8000/demo)
-or [the API docs](http://127.0.0.1:8000/docs). Stop with `docker compose down`.
-The first build fetches dependencies. The separate /api/v1 sandbox runs offline on CPU with 12 synthetic
-products, in-memory Qdrant, SQLite FTS5 and a small graph. It uses title tokens and
-mean RGB colors. Upload images as base64. Remote URLs and trained partner models
-require the full service. No local catalog, credentials or model files enter the build.
+## Architecture
 
-```bash
-curl 'http://127.0.0.1:8000/api/v1/similar/CAMERA01?axis=bought-together&unseen_only=true'
-curl 'http://127.0.0.1:8000/api/v1/bundle/CAMERA01?budget_cents=9000'
+```mermaid
+flowchart LR
+  subgraph Offline["Offline Pipeline (DVC + CUDA RTX 4050)"]
+    Raw["Amazon Reviews 2023\n(1.36M products, 19 cats)"] --> Feat["Polars Features +\nValidation Split"]
+    Feat --> Enc["BGE-M3 1024-d\nCLIP 512-d\nGraphSAGE 64-d"]
+    Feat --> Graph["CSR Adjacency +\nSQLite FTS5 Titles"]
+    Enc --> Partner["Offline Listwise Trainer\n(listwise.json, 38.7 KB)"]
+    Graph --> Partner
+    Partner --> Mmap["Compiled Top-100 Table\n(300k anchors, 450.6 MB mmap)"]
+  end
+
+  subgraph Serving["Online Serving (Hexagonal FastAPI)"]
+    API["api/ Routers\n(search, similar, explain, bundle)"] --> Ports["core/ports\n(ANN, Encoder, Reranker)"]
+    Ports --> Qdrant["Qdrant 1.20.3\n(4.07M fp16 HNSW vectors)"]
+    Ports --> SQLite["SQLite FTS5\n+ title_trees.json (66.4 KB)"]
+    Ports --> MmapRead["Memory-Mapped\nPartner Profiles"]
+  end
+
+  Enc --> Qdrant
+  Graph --> SQLite
+  Mmap --> MmapRead
 ```
 
-For a prepared full catalog, run `powershell -ExecutionPolicy Bypass -File scripts/local.ps1`.
-The launcher checks CUDA, starts the existing Minikube profile, waits for a populated collection,
-checks gRPC and starts the API on loopback port 8765. Use `-CheckOnly` to check the vector schema and report available indexes without
-loading the models or binding the API port. Add `-RequirePartners` to fail if the
-compiled index is missing or does not match the graph and checkpoint.
-See [the benchmark guide](benchmarks/README.md#compiled-partner-ranking) for optional indexes.
+*Clean boundary:* `api/` depends only on `core/ports` interfaces (never concrete adapters or offline modules). Artifacts are mutated strictly offline and checksum-verified at load time.
 
-## Shopping search
+## Verify It Yourself (One Command Each)
 
-Send `{"query":"waterproof hiking gloves","title_model":true}` to `POST /api/v1/search` to
-rank dense and lexical candidates with a small CPU model. It uses title terms, numbers,
-phrases and character overlap. It needs the local title index. The default stays unchanged.
+| Verification Tier | Command | Needs GPU / Minikube? | What It Proves |
+| --- | --- | --- | --- |
+| **1. Real-Data Ranking (CPU)** | `uv run python scripts/repro_esci.py` | **No** (~2 min incl. download; Apache-2.0 ESCI) | Evaluates the checked-in `66.4 KB` [title_trees.json](core/title_trees.json) on **17,130 public US ESCI test pools** (`336,089` pairs): **`0.82779` nDCG@10 / `80.82%` exact@1** vs `0.79846` / `76.46%` word coverage (`+0.02933`, CI `[+0.02717, +0.03142]`). Add `--catalog` to match `benchmarks/esci-rank.json` locally or `--train` to refit from scratch |
+| **2. Interactive API & Showcase** | `docker compose up --build --wait` | **No** (CPU, 512 MB cap) | Serves `/docs`, 4 synthetic sandbox examples at [`/demo`](http://127.0.0.1:8000/demo), and **576 frozen real-model predictions** at [`/showcase/P00018`](http://127.0.0.1:8000/showcase/P00018?budget_cents=9000) |
+| **3. Tests & Evidence Checks** | `uv run pytest -q` (or `make verify`) | **No** | Verifies API contracts, ranking logic, sample disjointness, checksums, and bootstrap intervals across `benchmarks/` |
+| **4. Regenerate All Charts** | `.venv-ml\Scripts\python.exe scripts/make_charts.py` | **No** | Rebuilds all 4 figures in `docs/assets/` verbatim from committed JSON reports |
 
-Amazon Science's [ESCI dataset](https://github.com/amazon-science/esci-data) supplied
-human judgments for 280,263 US query-product pairs in this catalog. In 4,951 mixed
-test pools, the [title model](benchmarks/esci-rank.json) ranked an exact match first
-**71.6%** of the time, compared with **68.0%** for word coverage. The
-[verified BGE reranker](benchmarks/esci.json) reached **76.2%** on those same pools. These are conditional
-ranking scores. The live API also has to retrieve the right candidates.
+> **Why ESCI for third-party repro?** [Amazon Science ESCI](https://github.com/amazon-science/esci-data) is **Apache-2.0**, so anyone can download and verify real ranking results cleanly. Amazon Reviews 2023 (McAuley Lab) has no open-source redistribution license, so raw titles, reviews, and images are **never** committed to this repository. Both trained checkpoints are already checked in as tiny JSON files: [listwise.json](benchmarks/listwise.json) (`38.7 KB`) and [title_trees.json](core/title_trees.json) (`66.4 KB`).
 
-## Discovery API
+## Benchmark Evidence
 
-An [optional category-specific index](benchmarks/README.md#adaptive-partner-ranking)
-improved nDCG@10 from 0.04369 to 0.04416 on 15,000 additional products. Wider
-retrieval alone achieved 0.04408 and the highest Recall@100 in this comparison.
-The original index remains the default.
+### Partner Discovery & Why Reranking Hits a Wall
 
-- `GET /api/v1/similar/B000EVU89I?axis=bought-together&partner_model=listwise` retrieves previously unseen partners from a compiled top-100 list. On 8,000 additional anchors this improved nDCG@10 by **18.4%** over pairwise ranking with the same exclusions. Two local HTTP runs at concurrency 10 measured **17.5x and 15.5x** the pairwise throughput for anchors with graph history. [Methods, uncertainty and limits](benchmarks/README.md#compiled-partner-ranking).
+![Partner ranking progression and coverage ceiling](docs/assets/partner_ranking.png)
 
-- `GET /api/v1/similar/{asin}?axis=bought-together&learned=true&unseen_only=true` excludes previously observed partners of this anchor before ranking. This uses the local co-occurrence graph. It has no access to a shopper's history. See the [discovery benchmark](benchmarks/README.md#unseen-partner-discovery).
-- `GET /api/v1/similar/{asin}?axis=bought-together&learned=true&diversity=0.5` uses the optional pairwise model and discounts repeat categories. Set diversity from 0 to 1. The default keeps the original order.
-- `GET /api/v1/bundle/{asin}?budget_cents=10000&max_items=3` picks up to three add-ons from distinct leaf categories under an estimated $100. The anchor is excluded. Products require a usable price. Compatibility is unverified.
+**Controlled follow-up on 5,000 completely untouched warm test anchors** (zero overlap with all 7 prior manifests and `listwise-fit.txt`, [coverage.json](benchmarks/coverage.json)):
 
-For a known product name, try `{"query":"mechanical keyboard","title_lookup":true}` on `POST /api/v1/search`. This opt-in mode combines phrase search, BM25 and vector retrieval. On [240 fresh title fragments](benchmarks/fresh-lookup.json), it recovered the source product first in **74.6%** of queries and in the top ten in **95.8%**. The previous dense plus BM25 policy scored 53.3% and 87.5% on those same queries. The benchmark tests catalog lookup. See the [human-judged shopping benchmark](benchmarks/README.md#shopping-query-relevance) for a separate test of ranking.
+![Multi-channel candidate union vs frozen ranker bottleneck](docs/assets/candidate_coverage.png)
 
-## Measured results
+- **Structural reachability is 98.96%:** `98.5%` of test edges lie inside the same category partition (`0.0%` cross-partition by split construction; `1.5%` unseen nodes; `1.04%` structural zero-hit floor).
+- **Widening beats single-cutoff pools, but the frozen ranker is mismatched:** Expanding 200→800 lifts raw candidate pool hit from **`53.08%` → `71.50%`** (`+18.42 pp`), yet `zero_hit@100` only moves `54.44% → 53.48%`. Nearly **18% of queries lose an already-retrieved positive** when the frozen ranker truncates 800 → 100.
+- **Multi-channel union boosts Recall@100:** Combining 5 distinct channels (`baseline`, `AA+resource`, `walk3+path3`, `neighbor-content affinity`, `content`) lifts Recall@100 from `0.17198` → **`0.18418`** (`+0.01220`, `95% CI [+0.00873, +0.01584]`) and beats `wider_800` by `+0.00448` (`95% CI [+0.00250, +0.00661]`). Because `nDCG@10` delta CIs still cross zero, **the serving index stays unchanged** — the right next step is retraining on the 800-candidate distribution, not another heuristic tweak.
 
-[Pairwise ranking](benchmarks/ranking.json) improved nDCG@10 from 0.02873 to **0.03455** (+20.3%) and Recall@10 from 0.02702 to **0.03778** (+39.8%) on the same 2,000 queries. The model learns from validation pairs using train-only graph features. It remains opt-in. Test queries come from a historical holdout previously used for development.
+### Serving Performance: Standalone Win vs. Mixed-Load Reality
 
+![Standalone throughput vs mixed-load tail latency](docs/assets/serving_latency.png)
 
-The current recommendation policy combines semantic retrieval, two-hop review co-occurrence and GraphSAGE scores within a shared model partition. On [2,000 test products](benchmarks/test.json) it improved nDCG@10 by **7.1% over two-hop retrieval** and preserved dense retrieval for cold starts.
+- Precomputing top-100 listwise profiles moves sparse graph walks offline (`196.47 s`, `822.94 MiB` peak GPU alloc, `450.6 MB` mmap for `300,399` anchors), yielding **17.5x / 15.5x** throughput at concurrency 10 over on-demand pairwise scoring.
+- Under closed-loop mixed load (`soak-full-index.json`), Qdrant contention on the single-node laptop pod (2 CPU / 8 GiB RAM, `QDRANT_MAX_SEARCHES=3`) pushes even non-GPU `listwise` p95 from `72 ms` standalone to **`1,206 ms`** in window 1 (`261–268 ms` warm). Peak GPU VRAM on `unique-8` hits `5,578 / 6,144 MiB` (`91%`).
+- `title_lookup` runs two sequential SQLite FTS5 queries plus a filtered Qdrant vector search (`589 ms` p95 vs `357 ms` for `unique-8`), explaining its overhead over pure dense+rerank.
 
-| Train-only retrieval | nDCG@10 | Recall@10 | Recall@100 |
-| --- | ---: | ---: | ---: |
-| Dense text | 0.01217 | 0.01518 | 0.04639 |
-| Two-hop graph | 0.02682 | 0.02345 | 0.10053 |
-| Hybrid without GraphSAGE | 0.02830 | 0.02543 | 0.11167 |
-| Hybrid | **0.02873** | **0.02702** | **0.12146** |
+### Shopping Search & Checkpoint Integrity War Story
 
-The paired 95% interval for the hybrid gain over two-hop retrieval was [+0.00074, +0.00325]. The incremental effect of GraphSAGE was inconclusive on this split. These are offline partner rankings. The original development benchmark covered the combined held-out population before the validation/test subdivision.
+![Amazon ESCI conditional ranking and checkpoint repair](docs/assets/esci_search.png)
 
-At concurrency 10, [distinct title fragments with rerank depth 8](benchmarks/http-unique-8.json)
-reached 357 ms p95. [Title lookup](benchmarks/http-unique-lookup.json) reached 589 ms p95
-and recovered the source product in the top ten on 295 of 300 probes overall.
-[Repeated text searches at default depth](benchmarks/http-repeated.json) reached
-598 ms p95. These local measurements include HTTP and Minikube. Full-catalog recall on general shopping queries remains unmeasured.
+- On 240 fresh 5-token known-item title fragments ([fresh-lookup.json](benchmarks/fresh-lookup.json)), phrase-aware `title_lookup` hit **`74.6%` @ 1 / `95.8%` @ 10** vs `53.3%` / `87.5%` for dense+BM25 and `26.3%` / `62.9%` for dense alone.
+- Load-time SHA-256 verification caught a silently corrupted local `bge-reranker-v2-m3` file scoring `51.18%` exact@1 (`0.7911` nDCG@10) before repair brought it to **`76.25%`** (`0.8877` nDCG@10).
 
-**[Benchmark methods, reproduction and limitations](benchmarks/README.md)**
+## API Highlights
 
-## Run the prepared local stack
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/v1/search` | Text, image, or weighted joint search; opt-in `lexical`, `title_lookup`, `title_model` (CPU trees), and `rerank_k` |
+| `GET /api/v1/similar/{asin}?axis=` | `textual` / `visual` (same category default) or cross-category `bought-together` (`partner_model=listwise`, `unseen_only=true`, `diversity=0..1`) |
+| `GET /api/v1/explain/{asin}?anchor_asin=&axis=` | Signal breakdown: category match, budget fit, graph/visual cosine, rerank logit, counterfactual ranks |
+| `GET /api/v1/bundle/{asin}?budget_cents=&max_items=` | Distinct-category add-on selector under an integer-cent budget (compatibility unverified) |
+| `GET /showcase` & `GET /demo` | 576 anonymous frozen predictions of the full-graph listwise model + 12-product synthetic offline CPU sandbox |
 
-On Windows with Docker running, the existing Minikube infrastructure, the populated Qdrant collection, local artifacts and the CUDA ML environment, run the following from the project root.
+## Key Engineering Lessons & Known Limits
+
+1. **Public demo scope:** `/api/v1` in `docker compose` runs offline on CPU with **12 synthetic products** (title tokens + RGB swatches) to demonstrate API contracts without shipping restricted data. `/showcase` serves **576 frozen predictions** from the real listwise model with anonymous codes and synthetic prices.
+2. **Evaluation scope:** ESCI scores are **conditional on provided judged pools**, not full-catalog retrieval recall. Partner metrics evaluate retrospective co-review pairs (not basket intent or compatibility), with `31.5%` fit-anchor overlap on `replication` (`2,521/8,000`).
+3. **What we tried and declined to promote:** Category-specific adaptive retrieval (`+1.09%` over baseline, inconclusive vs wider retrieval alone, [adaptive.json](benchmarks/adaptive.json)), boosted trees (`0.03325` vs `0.03455` pairwise, [boosted-test.json](benchmarks/boosted-test.json)), and ridge partner projection (CI crossed zero vs wide control, [learned-retrieval.json](benchmarks/learned-retrieval.json)).
+4. **Full engineering review:** See [benchmarks/engineering-review.md](benchmarks/engineering-review.md) and [benchmarks/README.md](benchmarks/README.md) for full methodology, reproduction commands, and Azure CPU cost notes ([deploy/azure-student.md](deploy/azure-student.md)).
+
+---
+
+## Local Full Stack Setup (Prepared Corpus + CUDA)
+
+### Environments (two venvs — do not mix)
+
+| Env | Python | Purpose |
+| --- | --- | --- |
+| `.venv/` (`uv run`) | 3.12+ (light) | `pytest`, `ruff`, `scripts/repro_esci.py`, DVC control-plane stages (`category_labels`, `normalize_features`, `bought_together_edges`, `lexical`, `validation_split`, `neighbors`) |
+| `.venv-ml/` (explicit path) | 3.12 + CUDA torch | GPU stages (`embed_text`, `embed_images`, `train_gnn`, `embed_graph`, `build_index`, `evaluate`, `partner_pipeline`), live API server, chart generation |
 
 ```powershell
+# Light verification (no GPU or cluster needed)
+uv sync
+uv run ruff check api core offline scripts
+uv run pytest -q
+uv run python scripts/repro_esci.py
+
+# Prepared full local stack (requires Windows + Docker + populated Minikube Qdrant + CUDA)
 .\scripts\local.ps1 -CheckOnly
 .\scripts\local.ps1
 ```
 
-The launcher checks CUDA and both Qdrant transports, opens a loopback tunnel if needed, and starts the API on [localhost:8765](http://127.0.0.1:8765/docs). It preserves the existing collection. The server and its own tunnel stop together. The cluster stays available. See the prerequisites below for the underlying infrastructure.
+### Offline Pipeline (`dvc.yaml`)
 
-```powershell
-$base = "http://127.0.0.1:8765"
-Invoke-RestMethod "$base/api/v1/search" -Method Post -ContentType application/json -Body '{"query":"mechanical keyboard","lexical":true,"rerank_k":8}'
-Invoke-RestMethod "$base/api/v1/similar/B000EVU89I?axis=bought-together&limit=5"
-```
+`dvc.yaml` defines 14 stage executions (`category_labels`, `normalize_features`, `embed_text`, `embed_images`, `bought_together_edges`, `lexical`, `validation_split`, `neighbors@train`, `neighbors@full`, `train_gnn`, `embed_graph`, `embed_graph_train_only`, `build_index`, `evaluate`). One-time acquisitions (`category_labels.py` full download, `acquire_reviews.py`, `register_gnn.py`, `export_onnx.py`) stay outside `dvc repro`. See [benchmarks/README.md](benchmarks/README.md) for safe alias-promoted index rebuilds.
 
-The optional lexical index is built by `uv run python -m offline.stages.lexical`. Check `/health` for lexical and two-hop availability. See [the evaluation guide](benchmarks/README.md) for running the live smoke test.
+### Repository Layout
 
-## Earlier index and retrieval experiments
-
-These historical measurements predate the new split and serving policy. The large artifacts linked here are local DVC outputs. The current portable reports are under [benchmarks](benchmarks/).
-
-- **Index & Corpus ([`amazan-live`](benchmarks/full-index.json)):** `1,356,431` products across `19` categories (`1,356,431` text `1024-d` + `1,356,205` image `512-d` + `1,356,431` graph `64-d` = `4,069,067` HNSW-indexed `float16` vectors in Qdrant, `status=green`, `8` segments, `4.04 GiB` raw vectors / ~`5.8 GiB` on-disk).
-- **HNSW Quality & Filter Speed ([`Data(amazan)/eval/hnsw_recall_bench.json`](Data(amazan)/eval/hnsw_recall_bench.json), 50 queries, `ef_search=256` vs exact brute-force):** mean **`recall@10 = 0.9920`** (`p10 1.00`, `min 0.90`, NFR `≥ 0.95` PASS); Qdrant warm `p50 10.69 ms` / `p95 64.95 ms`; cold `p50 98.60 ms` / `p95 442.78 ms`; `isBestSeller=true` exact count (`7,712`) **`99.43 ms`**.
-- **Retrieval Quality — User-Held-Out Leak-Free Split ([`Data(amazan)/eval/eval_report.md`](Data(amazan)/eval/eval_report.md), `2,000` sampled queries: `1,861` in-train, `139` cold-start; `train`-only GNN message passing, top-50 pool):**
-  - `1. Lexical TF-IDF Baseline`: `0.0128` nDCG@10 | `0.0148` Recall@10 | `0.0245` MRR@10
-  - `2. Dense (BGE-M3 1024-d)`: `0.0152` nDCG@10 (`+18.9%` vs TF-IDF, 95% CI `[+0.0005, +0.0044]`, `p=0.0180`) | `0.0178` Recall@10 | `0.0282` MRR@10
-  - `3. Dense + Rerank (BGE-Reranker-v2-M3)`: `0.0058` nDCG@10 (`-62.1%` vs Dense) | `0.0069` Recall@10 | `0.0116` MRR@10
-  - `4. Dense + GNN (GraphSAGE Fusion, cold-start guarded)`: **`0.0215` nDCG@10 (`+68.5%` vs TF-IDF, `p=0.0000` vs Dense & TF-IDF)** | **`0.0221` Recall@10** | **`0.0424` MRR@10** *(cold-start slice preserved at `0.0324`, 0% regression)*
-  - `5. Dense + GNN + Rerank`: `0.0074` nDCG@10 (`-65.4%` vs Stage 4) | `0.0091` Recall@10 | `0.0147` MRR@10 *(relevance cross-encoder demotes complementary co-purchase items, validating why `/api/v1/similar?axis=bought-together` skips reranking)*
-  - *Non-neural 2-hop graph baselines (undirected train graph):* Common Neighbors `0.0366` nDCG@10 (`0.0242` Recall@10, `0.0822` MRR@10) | Adamic-Adar `0.0377` nDCG@10 (`0.0259` Recall@10, `0.0837` MRR@10)
-- **Serving Latency ([`Data(amazan)/eval/latency_bench.json`](Data(amazan)/eval/latency_bench.json), `k3s-gpu`, RTX 4050 6 GB, 20 unique queries):**
-  - Warm (`N=100`): `min 90.48 ms` | `p50 141.67 ms` | **`p95 157.53 ms`** (`≤ 300 ms` NFR-S1 PASS) | `p99 165.83 ms` | `max 170.28 ms` | `2,504.0 MiB` VRAM reserved.
-  - Cold (`N=20` unseen): `min 195.62 ms` | `p50 244.30 ms` | **`p95 287.46 ms`** | `max 398.17 ms`.
-
----
-
-## Prerequisites
-
-| Tool | Version | Check |
-|------|---------|-------|
-| Windows 11 | 25H2 | — |
-| Docker Desktop | latest (WSL2 backend) | `docker info` |
-| Minikube | 1.38.1+ | `minikube version` |
-| Helm | 4.2.3+ | `helm version` |
-| uv | 0.11.24+ | `uv version` |
-| Python | 3.12+ | `python --version` |
-
-NVIDIA RTX 4050 + [Docker Desktop GPU support](https://docs.docker.com/desktop/gpu/) enabled.
-
----
-
-## Quick Start
-
-### 1. Start the cluster
-
-```powershell
-minikube start --driver=docker --gpus nvidia
-```
-
-> `--gpus nvidia` enables CUDA inside containers (Docker Desktop Windows proxy). First start pulls the base image ~1-2 min.
-
-### 2. Verify cluster is healthy
-
-```powershell
-kubectl get nodes                     # → minikube Ready
-kubectl get pods -A                   # all system pods Running
-kubectl -n amazan-infra get pods      # → all services Running
-```
-
-### 3. Start service tunnels (one terminal, keep open)
-
-```powershell
-kubectl -n amazan-infra port-forward svc/minio 9000:9000
-kubectl -n amazan-infra port-forward svc/mlflow 5000:5000
-kubectl -n amazan-infra port-forward svc/qdrant 6333:6333 6334:6334
-```
-
-Each in its own terminal, or use `Start-Process` / `&` (PowerShell 7+):
-```powershell
-Start-Process powershell -ArgumentList "-NoExit kubectl -n amazan-infra port-forward svc/minio 9000:9000"
-Start-Process powershell -ArgumentList "-NoExit kubectl -n amazan-infra port-forward svc/mlflow 5000:5000"
-Start-Process powershell -ArgumentList "-NoExit kubectl -n amazan-infra port-forward svc/qdrant 6333:6333 6334:6334"
-```
-
-### 4. Access dashboards
-
-| Service | Port | URL | Login |
-|---------|------|-----|-------|
-| **MinIO Console** | 9001 | http://localhost:9001 | `minioadmin` / `minioadmin` |
-| **MinIO S3 API** | 9000 | `http://localhost:9000` | same credentials |
-| **Qdrant API** | 6333 | `http://localhost:6333/collections` | — |
-| **MLflow UI** | 5000 | http://localhost:5000 | — |
-
-To get MinIO console:
-```powershell
-kubectl -n amazan-infra port-forward svc/minio-console 9001:9001
-```
-(`svc/minio-console` is a dedicated Service on port 9001. The `minio` Service on 9000 is the S3 API — don't port-forward a pod.)
-
----
-
-## Architecture
-
-```
-┌──────────┐     ┌──────────┐     ┌──────────┐
-│  api/    │     │ offline/ │     │  web/    │
-│ FastAPI  │     │ KFP+DVC  │     │ React    │
-│ 6 ports  │     │ 14 stages│     │ SPA      │
-└────┬─────┘     └────┬─────┘     └────┬─────┘
-     │                │                │
-     └──────┬─────────┴──────┬─────────┘
-            │                │
-     ┌──────▼──────┐  ┌─────▼──────┐
-     │   core/     │  │  MinIO     │
-     │ 3 ports +   │  │  Postgres  │
-     │  SharedCfg  │  │  Qdrant    │
-     └─────────────┘  │  MLflow    │
-                      └────────────┘
-```
-
-- **core/** — shared library: config, ports (ANNPort, EncoderPort, RerankerPort)
-- **api/** — FastAPI server, hexagonal architecture
-- **offline/** — pipeline stages (KFP + DVC)
-- **web/** — frontend SPA (React + Vite + Tailwind)
-- **deploy/** — k8s manifests & Helm charts
-
----
-
-## Services
-
-| Service | Namespace | Chart | Port | Purpose | Status |
-|---------|-----------|-------|------|---------|--------|
-| MinIO | amazan-infra | minio/minio | 9000 | S3 object storage | ✅ |
-| Postgres | amazan-infra | bitnami/postgresql | 5432 | MLflow backend DB | ✅ |
-| Qdrant | amazan-infra | qdrant/qdrant | 6333 | Vector ANN index | ✅ |
-| MLflow | amazan-infra | custom deploy | 5000 | Experiment tracking | ✅ |
-| Prometheus | monitoring | kube-prometheus-stack | 9090 | Metrics | ✅ |
-| Grafana | monitoring | kube-prometheus-stack | 3000 | Dashboards | ✅ |
-| KFP | kubeflow | — | 8080 | Pipeline orchestrator | ⏳ deferred |
-| KServe | kserve | — | — | Model serving | ⏳ deferred |
-
-### Credentials (dev, saved in `.env`)
-
-| Variable | Value | Source |
-|----------|-------|--------|
-| `MINIO_ROOT_USER` | `minioadmin` | Helm install |
-| `MINIO_ROOT_PASSWORD` | `minioadmin` | Helm install |
-| `PG_USER` | `mlflow` | Helm install |
-| `PG_PASSWORD` | `$pgpass` | Helm install (literal string) |
-| `QDRANT_URL` | `http://localhost:6333` | Helm install |
-
----
-
-## Deploy Commands Cheatsheet
-
-### Cluster lifecycle
-
-```powershell
-# Start
-minikube start --driver=docker --gpus nvidia
-
-# Stop (preserves state)
-minikube stop
-
-# Delete (loses everything in cluster)
-minikube delete
-
-# SSH into minikube VM
-minikube ssh
-```
-
-### Service management
-
-```powershell
-# Check everything
-kubectl -n amazan-infra get pods
-
-# Restart a service (deletes pod, k8s recreates)
-kubectl -n amazan-infra rollout restart deployment/<name>
-
-# Watch pod logs
-kubectl -n amazan-infra logs deployment/<name> --tail=50 -f
-
-# Describe pod (debug startup failures)
-kubectl -n amazan-infra describe pod -l app=<name>
-
-# Redeploy after manifest change
-kubectl apply -f deploy/<manifest>.yaml
-```
-
-### Common restarts
-
-```powershell
-# MLflow (e.g. after config change)
-kubectl apply -f deploy/mlflow-deployment.yaml
-
-# MinIO
-helm upgrade minio minio/minio --namespace amazan-infra --set mode=standalone --reuse-values
-
-# Re-run bucket creation
-kubectl delete job minio-buckets -n amazan-infra
-kubectl apply -f deploy/minio-buckets-job.yaml
-```
-
-### Access tunnels (one terminal per service)
-
-```powershell
-kubectl -n amazan-infra port-forward svc/minio 9000:9000
-kubectl -n amazan-infra port-forward svc/postgres-postgresql 5432:5432
-kubectl -n amazan-infra port-forward svc/mlflow 5000:5000
-kubectl -n amazan-infra port-forward svc/qdrant 6333:6333
-kubectl -n amazan-infra port-forward svc/qdrant 6334:6334
-kubectl -n amazan-infra port-forward svc/minio-console 9001:9001   # MinIO UI
-kubectl -n monitoring port-forward svc/prometheus-grafana 3000:80  # Grafana
-kubectl -n monitoring port-forward svc/prometheus-operated 9090:9090  # Prometheus
-```
-
-### Verify each service
-
-```powershell
-# MinIO
-curl -s http://localhost:9000/minio/health/live
-# → {"status":"alive"}
-
-# Postgres
-kubectl -n amazan-infra run pg-test --rm -it --restart=Never `
-  --image bitnami/postgresql:latest --env="PGPASSWORD=\$pgpass" `
-  --command -- psql --host postgres-postgresql -U mlflow -d mlflow -c "SELECT 1;"
-
-# Qdrant
-curl -s http://localhost:6333/collections
-# → {"result":{"collections":[]},"status":"ok"}
-
-# MLflow
-curl -s http://localhost:5000/health
-# → OK
-curl -s "http://localhost:5000/api/2.0/mlflow/experiments/get?experiment_id=0"
-# → {"experiment":{"experiment_id":"0","name":"Default",...}}
-
-### Quick verification script
-
-```powershell
-uv run python -m core.config.verify_env
-# → Pings MinIO, Qdrant, MLflow; reports OK/FAIL per service
-```
-```
-
----
-
-## DVC
-
-```powershell
-# DVC is already initialized with MinIO remote
-uv run dvc remote list
-# → minio  s3://amazan-data  (default)
-
-# Push/pull data
-uv run dvc push
-uv run dvc pull
-```
-
-Credentials come from `.env` (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`). Port-forward MinIO (port 9000) before running locally.
-
----
-
-## Python Environments (two venvs — do not mix)
-
-| Env | Python | Contents | Use for |
-|-----|--------|----------|---------|
-| `.venv/` (default `uv run`) | 3.14, light | `core` (pydantic/pyyaml), `api` (fastapi/httpx), `offline` (polars), ruff, dvc | lint, `verify_env.py`, DVC control-plane stages (`category_labels`, `normalize_features`, `bought_together_edges`), `test_registry.py` |
-| `.venv-ml/` (explicit path) | 3.12 + CUDA torch | torch, transformers, FlagEmbedding, open-clip, torch-geometric, onnxruntime-gpu, qdrant-client, ranx, mlflow | ML stages (`embed_text`, `embed_images`, `train_gnn`, `embed_graph`, `build_index`, `evaluate`, `export_onnx`), API server, `core/tests/test_{bge,clip,qdrant,reranker}.py`, all `api/tests/` |
-
-```powershell
-# Default (light) env
-uv sync
-uv run ruff check .
-uv run pytest                                  # CPU and embedded Qdrant tests
-uv run python -m core.config.verify_env
-
-# ML env — always via explicit path, never `uv run`
-.venv-ml\Scripts\python.exe -m core.config.stage_models
-.venv-ml\Scripts\python.exe -m pytest core/tests api/tests offline/tests -q
-.venv-ml\Scripts\python.exe -m uvicorn api.main:app --port 8000          # GPU tier
-$env:DEPLOYMENT_TIER="cpu"; .venv-ml\Scripts\python.exe -m uvicorn api.main:app --port 8000
-```
-
-Pytest discovers core, API and offline tests from the root. The light environment skips tests requiring model weights and optional ML libraries. Run the same command under `.venv-ml` for the full suite.
-
----
-
-## Offline Pipeline (DVC — 14 stages)
-
-`dvc.yaml` is the contract. Light stages run with `uv run`, ML stages with `.venv-ml`:
-
-| # | Stage | Env | Command | Key output |
-|---|-------|-----|---------|------------|
-| 2.1 | `category_labels` | light | `uv run python -u offline/stages/category_labels.py --build-only` | `Data(amazan)/taxonomy/category_labels.parquet` |
-| 2.2 | `normalize_features` | light | `uv run python -u offline/stages/normalize_features.py` | `Data(amazan)/features/{features,enriched}.parquet`, `schema.json` |
-| 2.4a | `embed_text` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/embed_text.py` | `Data(amazan)/embeddings/text.parquet` (1024-d BGE-M3) |
-| 2.4b | `embed_images` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/embed_images.py` | `Data(amazan)/embeddings/image.parquet` (512-d CLIP) + `dead_images.log` (226 partial) |
-| 2.3 | `bought_together_edges` | light | `uv run python -u offline/stages/bought_together_edges.py` | `Data(amazan)/graph/bought-together-edges.parquet` + `.schema.json` |
-| Local | `validation_split` | light | `uv run python -m offline.stages.validation_split` | train, validation and test in `edges-v2.parquet` |
-| Local | `neighbors@train`, `neighbors@full` | light | `uv run python -m offline.stages.neighbors --split train` then repeat with `full` | compact graph indexes |
-| Local | `lexical` | light | `uv run python -m offline.stages.lexical` | SQLite FTS5 title index |
-| 2.5a | `train_gnn` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/train_gnn.py` | `Data(amazan)/models/gnn-product-encoder/{model.pt,metrics.json}` |
-| 2.5b | `embed_graph` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/train_gnn.py --embed` | `Data(amazan)/embeddings/graph.parquet` (64-d) |
-| 2.5c | `embed_graph_train_only` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/train_gnn.py --embed-train-only` | `Data(amazan)/embeddings/graph_train_only.parquet` (leak-free eval) |
-| 2.6 | `build_index` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/build_index.py` | Qdrant `amazan-products` + `Data(amazan)/embeddings/index-build.stats.json` |
-| 2.7 | `evaluate` | ML | `.venv-ml\Scripts\python.exe -u offline/stages/evaluate.py` | `Data(amazan)/eval/{uplift_table.parquet,uplift_table.json,eval_report.md}` |
-
-One-time acquisitions (NOT in `dvc repro` — too big, run once via runbook):
-- 72GB meta download → `offline/stages/category_labels.py` `main()` (no `--build-only`)
-- Review streams → `offline/stages/acquire_reviews.py` (19 categories, ~186GB wire → per-category `(user_id, parent_asin)` parquets in `Data(amazan)/mcauley/reviews/`)
-- Registry + ONNX exports → `offline/stages/register_gnn.py`, `offline/stages/export_onnx.py` (`Data(amazan)/models/onnx/{bge-m3-text.onnx,reranker-int8.onnx}`; reranker int8 gated at Pearson 1.000, bge-m3 stays fp32)
-
-```powershell
-uv run dvc status            # what is stale
-uv run dvc repro             # run stale stages only (needs MinIO + Qdrant port-forwards)
-uv run dvc repro <stage>     # single stage, e.g. `uv run dvc repro evaluate`
-uv run dvc push / uv run dvc pull   # sync with s3://amazan-data
-```
-
-> Before rebuilding, set `AMAZAN_BUILD_COLLECTION` to a fresh name. The builder refuses to overwrite an existing collection. See [safe index replacement](benchmarks/README.md#safe-index-replacement).
-
----
-
-## Search & Explain API (Epic 3 ✅ done)
-
-| Endpoint | File | Behaviour |
-|----------|------|-----------|
-| `GET /health` | `api/main.py` | tier, per-adapter readiness (`loaded_gpu_fp16`…), `vram_bytes`, adapter classes |
-| `GET /metrics` | `api/metrics.py` + instrumentator | `amazan_vram_bytes` gauge, `amazan_api_request_seconds` histogram, default HTTP metrics |
-| `POST /api/v1/search` | `api/routers/search.py` | Text with optional BM25 and reranking budget, image similarity, or weighted joint search |
-| `GET /api/v1/similar/{asin}?axis=` | `api/routers/similar.py` | Textual and visual default to same category. Bought-together searches across categories. Explicit filters and sort survive recursion. |
-| `GET /api/v1/explain/{asin}?anchor_asin=&axis=` | `api/routers/explain.py` | category match, budget fit, graph-cosine, visual-cosine, rerank logit, axis-led one-line summary; `same_brand` always null (no brand column) |
-
-Schemas: `api/schemas.py` (`SearchRequest`, `ProductOut`, `SimilarParams`, `ExplainResponse`, `SortKey`, `SimilarAxis`). DI boundary: `api/deps.py` (routers depend on ports, never adapter classes). Tier wiring: `core/adapters/registry.py` (`build_container`) — GPU = server Qdrant + cuda fp16 + rerank top-50, CPU = embedded Qdrant + cpu fp32 + top-20 (+ `onnx` backend via `SERVING_BACKEND=onnx`).
-
-Stage the pinned BGE-M3, CLIP, and reranker files before the first run. The
-default directory is `Data(amazan)/models/serving`. `SERVING_MODEL_DIR` changes it
-for both staging and serving. The API can also use local Hugging Face cache
-entries. Set `API_WARMUP` to `none`, `text`, `image`, or `all` in the process
-environment or `core/config/.env`. With `none`, models load on the first request
-that needs them. `SERVING_BACKEND=onnx` requires `DEPLOYMENT_TIER=cpu` and the
-existing ONNX exports.
-
-```powershell
-.venv-ml\Scripts\python.exe -m core.config.stage_models
-# needs Qdrant reachable; fails fast with CRITICAL log if not (Tier 0)
-.venv-ml\Scripts\python.exe -m uvicorn api.main:app --port 8000
-curl -s http://localhost:8000/health
-curl -s -X POST http://localhost:8000/api/v1/search -H "Content-Type: application/json" -d '{"query":"walnut armchair","top_k":10}'
-curl -s "http://localhost:8000/api/v1/similar/B0EXAMPLE?axis=textual&limit=5"
-curl -s "http://localhost:8000/api/v1/explain/B0EXAMPLE?anchor_asin=B0ANCHOR&axis=textual"
-```
-
----
-
-## Python Environment
-
-```powershell
-# Sync all workspace packages (light env)
-uv sync
-
-# Run linter
-uv run ruff check .
-
-# Run tests — see "Python Environments" above for which env runs what
-uv run pytest
-.venv-ml\Scripts\python.exe -m pytest core/tests api/tests offline/tests -q
-
-# Start API server locally (not in k8s) — ML env, needs Qdrant
-.venv-ml\Scripts\python.exe -m uvicorn api.main:app --port 8000
-```
-
----
-
-## Project Structure
-
-```
+```text
 amazan/
-├── core/               # Shared library
-│   ├── config/         #   shared.yaml (static) + schema.py (SharedConfig) + .env (secrets, gitignored) + verify_env.py
-│   ├── ports/          #   ANNPort, EncoderPort, RerankerPort ABCs (api/ depends on these only)
-│   ├── adapters/       #   qdrant_ann.py, encoders.py (BGE-M3+CLIP, torch/onnx), reranker.py, registry.py (tier switch)
-│   └── pyproject.toml
-├── api/                # FastAPI server (hexagonal online)
-│   ├── main.py         #   App factory + lifespan (probe → warmup → VRAM gauge) + /health
-│   ├── deps.py         #   Port DI providers (hexagonal boundary)
-│   ├── schemas.py      #   SearchRequest/Response, Similar*, Explain* pydantic models
-│   ├── metrics.py      #   amazan_vram_bytes + amazan_api_request_seconds
-│   ├── routers/        #   search.py (3.6+3.7), similar.py (3.8), explain.py (3.9)
-│   └── pyproject.toml
-├── offline/            # Pipeline stages (DVC; KFP deferred to Epic 1.6)
-│   ├── stages/         #   category_labels, normalize_features, embed_text, embed_images,
-│   │                   #   bought_together_edges (+acquire_reviews one-shot), train_gnn (+--embed),
-│   │                   #   build_index, evaluate, export_onnx, register_gnn
-│   └── pyproject.toml
-├── Data(amazan)/       # DVC-tracked corpus (metadata.parquet + mcauley/ + taxonomy/ + features/ + embeddings/ + graph/ + models/ + eval/)
-├── web/                # Frontend — Epic 4/5 backlog; only static HTML prototypes in web/prototypes/ today
-├── deploy/             # k8s manifests (mlflow, minio-buckets) + runbook.md (Epics 1 master runbook, steps 1-10)
-├── dvc.yaml / dvc.lock # 10-stage offline DAG (see "Offline Pipeline" above)
-├── _bmad-output/       # Planning artifacts (epics, specs, PRDs)
-│   ├── planning-artifacts/
-│   └── implementation-artifacts/
-├── pyproject.toml      # uv workspace root
-└── README.md
+├── core/          # Shared config, ports (ANNPort, EncoderPort, RerankerPort), adapters, title_trees.json
+├── api/           # FastAPI service, hexagonal routers, demo sandbox, showcase.json
+├── offline/       # DVC pipeline stages, partner ranking trainer, benchmark scripts
+├── scripts/       # repro_esci.py, make_charts.py, local.ps1, release.py
+├── benchmarks/    # JSON evidence reports, listwise.json (38.7 KB), sample manifests, methodology
+├── deploy/        # Demo Dockerfile, Minikube k8s manifests, Azure CPU & HF Spaces runbooks
+├── docs/assets/   # Auto-generated charts built directly from benchmarks/*.json
+├── web/           # Static HTML UI explorations (React SPA not yet built)
+├── Makefile       # Cross-platform shortcuts (test, lint, repro-esci, charts, demo)
+├── compose.yaml   # Hardened CPU demo + frozen showcase container
+└── LICENSE        # MIT (code only; dataset attributions inside)
 ```
 
 ---
 
-## Sprint Status
+## Historical Experiments & Archive
 
-See [`_bmad-output/implementation-artifacts/sprint-status.yaml`](_bmad-output/implementation-artifacts/sprint-status.yaml) for full tracking.
+> [!NOTE]
+> The numbers below **predate** the validation/test split subdivision, verified checkpoint repair, and current serving policy. They are retained strictly for provenance and are **not** comparable to the headline results above.
 
-| Epic | Status | Stories |
-|------|--------|---------|
-| 1 — Infra Foundation | 🔄 in-progress (KFP/KServe 1.6 deferred) | 1.1✅ 1.2✅ 1.3✅ 1.4✅ 1.5✅ 1.6🔄 1.7✅ |
-| 2 — Offline Pipeline | ✅ done | 2.1✅ 2.2✅ 2.3✅ 2.4✅ 2.5✅ 2.6✅ 2.7✅ |
-| 3 — Search & Explain API | ✅ done (`p95 157.53ms ≤ 300ms` NFR-S1 PASS, `recall@10 0.9920`, 102 tests green) | 3.1✅ 3.2✅ 3.3✅ 3.4✅ 3.5✅ 3.6✅ 3.7✅ 3.8✅ 3.9✅ 3.10✅ |
-| 4 — Search Web UI | 📋 backlog (only `web/prototypes/*.html` explorations) | 4.1-4.10 |
-| 5 — The Ride | 📋 backlog | 5.1-5.5 |
+- **Pre-split leak-free eval (`Data(amazan)/eval/eval_report.md`, 2,000 queries, top-50 pool, unverified historical reranker):**
+  - TF-IDF `0.0128` nDCG@10 | Dense BGE-M3 `0.0152` | Dense + Rerank `0.0058` | Dense + GraphSAGE `0.0215` (cold-start preserved at `0.0324`) | Dense + GraphSAGE + Rerank `0.0074` | Common Neighbors `0.0366` | Adamic-Adar `0.0377`.
+- **Single-workload serving benchmark (`Data(amazan)/eval/latency_bench.json`, 20 unique queries, old config):**
+  - Warm (`N=100`): `p50 141.67 ms` | `p95 157.53 ms` | `p99 165.83 ms` | `2,504.0 MiB` VRAM reserved.
+  - Cold (`N=20`): `p50 244.30 ms` | `p95 287.46 ms` | `max 398.17 ms`.
+- **HNSW fidelity check (`Data(amazan)/eval/hnsw_recall_bench.json`, 50 queries, `ef_search=256` vs brute force):**
+  - Mean `recall@10 = 0.9920`; Qdrant warm `p50 10.69 ms` / `p95 64.95 ms`; cold `p50 98.60 ms` / `p95 442.78 ms`; `isBestSeller=true` count (`7,712`) `99.43 ms`.
+- **Legacy local milestone:** Search API milestone originally recorded `102` tests; current CI + local ML suites have expanded substantially (see [benchmarks/engineering-review.md](benchmarks/engineering-review.md#6-engineering-evidence-and-release-status)).
 
----
+## Citations
 
-## GPU Notes
-
-Docker Desktop Windows doesn't expose `/dev/nvidia*` device files, so the standard k8s device plugin (`nvidia.com/gpu` resource) doesn't work. **Workaround:** pods use `runtimeClassName: nvidia` instead. CUDA works normally through Docker's GPU proxy.
-
-```yaml
-# In any GPU pod spec (not `resources.limits.nvidia.com/gpu: 1`)
-spec:
-  runtimeClassName: nvidia
-```
-
----
-
-## Development
-
-### Starting fresh after reboot
-
-```powershell
-# 1. Start Minikube
-minikube start --driver=docker --gpus nvidia
-
-# 2. Verify pods come back
-kubectl -n amazan-infra get pods
-# Wait ~1-2 min, pods restart automatically
-
-# 3. Open tunnels
-kubectl -n amazan-infra port-forward svc/mlflow 5000:5000
-# ... plus minio, qdrant as needed
-
-# 4. Check everything responds
-curl -s http://localhost:5000/health
-```
-
-> MLflow takes ~2-3 min on first pod start (pip install). Subsequent starts are faster.
-
-### Adding a new story
-
-New stories create a markdown file in `_bmad-output/implementation-artifacts/` and update `sprint-status.yaml`. See existing stories for the format.
+- **Amazon Reviews 2023:** Yupeng Hou, Jiacheng Li, Zhankui He, An Yan, Xiusi Chen, Julian McAuley. *"Bridging Language and Items for Retrieval and Recommendation."* ACL 2024.
+- **Amazon ESCI (Shopping Queries Dataset, Apache-2.0):** Chandan K. Reddy et al. *"Shopping Queries Dataset: A Large-Scale ESCI Benchmark for Improving Product Search."* KDD Cup 2022.
