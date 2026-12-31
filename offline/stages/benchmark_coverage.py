@@ -17,7 +17,14 @@ import torch
 from core.partners import checksum, graph_id
 from offline.stages.bought_together_edges import REVIEWS_DIR, _topo_id_for_file
 from offline.stages.partner_graph import align_weights, contributions, load_catalog, vectors
-from offline.stages.partner_metrics import DISCOUNTS, IDEAL, ci, manifest, sample
+from offline.stages.partner_metrics import (
+    DISCOUNTS,
+    IDEAL,
+    ci,
+    load_fit_exclusions,
+    manifest,
+    sample,
+)
 from offline.stages.partner_model import (
     FEATURES,
     ProfileFeatures,
@@ -282,12 +289,14 @@ def run(device: str = DEVICE) -> None:
         if p == OUT_SAMPLE:
             continue
         excluded.update(p.read_text(encoding="utf8").splitlines())
-    if FIT_MANIFEST.exists():
-        excluded.update(FIT_MANIFEST.read_text(encoding="utf8").splitlines())
+    fit_ids, fit_manifest_sha = load_fit_exclusions(FIT_MANIFEST, state["query_sha256"])
+    excluded.update(fit_ids)
 
     # Warm untouched anchors only (have train graph degree > 0 and test edges).
     warm_pool = [a for a in sorted(truth_all) if a not in excluded and graph.degree(a) > 0]
     queries = sample(warm_pool, NUM_QUERIES, seed=SEED)
+    if set(queries) & fit_ids:
+        raise ValueError("Fit anchor leaked into coverage sample")
     query_sha = manifest(OUT_SAMPLE, queries)
     truth = {a: truth_all[a] for a in queries}
     print(f"Sampled {len(queries)} untouched warm anchors (pool={len(warm_pool)})", flush=True)
@@ -479,6 +488,7 @@ def run(device: str = DEVICE) -> None:
         "seed": SEED,
         "queries": len(queries),
         "query_sha256": query_sha,
+        "fit_manifest_sha256": fit_manifest_sha,
         "model_sha256": checksum(MODEL),
         "edges_sha256": checksum(OUTPUT),
         "device": device,

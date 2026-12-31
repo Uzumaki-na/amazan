@@ -254,3 +254,73 @@ def test_snapshot_matches_verified_release():
         "stats_sha256",
     ):
         assert drill[key] == release[key]
+
+
+def test_coverage_evidence_pins_fit_manifest_and_disjoint_samples():
+    report = read("coverage")
+    model = read("listwise")
+    assert report["model_sha256"] == checksum(ROOT / "listwise.json")
+    assert report["fit_manifest_sha256"] == model["query_sha256"]
+    assert report["edges_sha256"] == model["inputs"]["edges-v2.parquet"]
+    sample_path = ROOT / "samples/coverage.txt"
+    assert checksum(sample_path) == report["query_sha256"]
+    ids = set(sample_path.read_text(encoding="utf8").splitlines())
+    assert len(ids) == report["queries"] == 5000
+    for name in (
+        "reference",
+        "replication",
+        "history",
+        "tune",
+        "adaptive",
+        "retrieval-validation",
+        "retrieval-test",
+    ):
+        assert ids.isdisjoint(
+            (ROOT / f"samples/{name}.txt").read_text(encoding="utf8").splitlines()
+        )
+
+
+def test_public_esci_evidence_pins_both_files_and_model():
+    from core.title_rank import MODEL
+    from offline.stages.esci import SHA
+
+    report = read("esci-public")
+    assert report["examples_sha256"] == SHA
+    assert len(bytes.fromhex(report["products_sha256"])) == 32
+    assert report["model_sha256"] == checksum(MODEL)
+    assert sum(x["count"] for x in report["counts"]["labels"]) == report["counts"]["scored_pairs"]
+    delta = report["results"]["paired_ndcg_delta"]
+    lo, hi = report["results"]["ci95"]
+    assert 0 < lo <= delta <= hi
+
+
+def test_reproduction_helpers_fail_closed(tmp_path):
+    import importlib.util
+
+    from offline.stages.partner_metrics import load_fit_exclusions
+
+    missing = tmp_path / "missing-fit.txt"
+    with pytest.raises(FileNotFoundError):
+        load_fit_exclusions(missing, "0" * 64)
+
+    bad_fit = tmp_path / "bad-fit.txt"
+    bad_fit.write_text("B0001\n", encoding="utf8")
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        load_fit_exclusions(bad_fit, "0" * 64)
+
+    good_fit = tmp_path / "good-fit.txt"
+    good_fit.write_text("B0001\nB0002\n", encoding="utf8")
+    ids, digest = load_fit_exclusions(good_fit, checksum(good_fit))
+    assert ids == {"B0001", "B0002"} and digest == checksum(good_fit)
+
+    spec = importlib.util.spec_from_file_location(
+        "repro_esci", ROOT.parent / "scripts/repro_esci.py"
+    )
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert len(bytes.fromhex(mod.PRODUCTS_SHA)) == 32
+    bad_parquet = tmp_path / "products.parquet"
+    bad_parquet.write_bytes(b"corrupt")
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        mod._download(mod.PRODUCTS_URL, bad_parquet, mod.PRODUCTS_SHA)

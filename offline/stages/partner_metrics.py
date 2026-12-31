@@ -63,6 +63,24 @@ def ci(values):
     return np.percentile(means, [2.5, 97.5]).tolist()
 
 
+def load_fit_exclusions(path: Path, expected_sha: str) -> tuple[set[str], str]:
+    """Fail closed: require the training fit manifest and verify its SHA-256."""
+    import hashlib
+
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"Required training fit manifest missing: {path}. "
+            "Refusing to run coverage benchmark without verified anchor exclusion."
+        )
+    with path.open("rb") as f:
+        actual_sha = hashlib.file_digest(f, "sha256").hexdigest()
+    if actual_sha != expected_sha:
+        raise ValueError(
+            f"Fit manifest checksum mismatch: expected {expected_sha}, got {actual_sha}"
+        )
+    return set(path.read_text(encoding="utf8").splitlines()), actual_sha
+
+
 def compare_policies(observations, degrees, candidate):
     """Compare policies on the same ordered queries using training degrees only."""
     degrees = np.asarray(degrees)
